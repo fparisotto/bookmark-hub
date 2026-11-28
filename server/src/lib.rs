@@ -11,6 +11,7 @@ use self::db::PgPool;
 
 pub mod auth_rate_limit;
 pub mod bookmark_identity;
+pub mod chat;
 pub mod chrome_client;
 pub mod daemon;
 pub mod db;
@@ -74,6 +75,10 @@ pub struct Config {
 
     #[arg(long, env = "APP_DATA_DIR")]
     pub data_dir: PathBuf,
+
+    /// Maximum number of model calls in one chat turn.
+    #[arg(long, env = "CHAT_MAX_STEPS", default_value = "12", value_parser = clap::value_parser!(u32).range(1..))]
+    pub chat_max_steps: u32,
 }
 
 #[derive(Debug, Clone, Args)]
@@ -88,6 +93,10 @@ pub struct LlmParams {
 
     #[arg(long, env = "LLM_TEXT_MODEL")]
     pub llm_text_model: Option<String>,
+
+    /// Model of the chat harness (defaults to LLM_TEXT_MODEL if unset)
+    #[arg(long, env = "LLM_CHAT_MODEL")]
+    pub llm_chat_model: Option<String>,
 
     #[arg(long, env = "LLM_EMBEDDING_MODEL")]
     pub llm_embedding_model: Option<String>,

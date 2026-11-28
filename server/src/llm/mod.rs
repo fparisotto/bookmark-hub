@@ -10,6 +10,7 @@ pub use operations::*;
 pub use provider::build_llm_client;
 use rand::RngExt;
 use reqwest::StatusCode;
+use rig::completion::{CompletionRequest, CompletionResponse};
 use rig::operation::{Completion, Embedding};
 use rig::DynModel;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -135,6 +136,8 @@ impl LlmLimiter {
 pub struct LlmClient {
     pub text_model: String,
     text: DynModel<Completion>,
+    pub chat_model: String,
+    chat: DynModel<Completion>,
     pub embedding_provider: String,
     pub embedding_model: String,
     pub embedding_ndims: usize,
@@ -144,6 +147,20 @@ pub struct LlmClient {
 }
 
 impl LlmClient {
+    /// One call to the chat model, in the interactive class.
+    pub async fn chat_completion(&self, request: CompletionRequest) -> Result<CompletionResponse> {
+        self.run_with_retry(
+            LlmWorkClass::Interactive,
+            LlmRequestKind::Text,
+            "chat",
+            || {
+                let call = self.chat.call(request.clone());
+                async move { Ok(call.await?) }
+            },
+        )
+        .await
+    }
+
     pub(crate) async fn run_with_retry<T, F, Fut>(
         &self,
         class: LlmWorkClass,
