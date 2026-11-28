@@ -196,6 +196,18 @@ async fn handle_task(
         updated_at: None,
     };
 
+    // The files go first: a retry after a failed write must not find the
+    // bookmark row and take it for a duplicate.
+    save_static_content(
+        config,
+        &bookmark,
+        &output.images,
+        &output.html,
+        &task.user_id,
+    )
+    .await
+    .with_context(|| format!("save_static_content: bookmark_id={}", bookmark.bookmark_id))?;
+
     let bookmark_saved = match db::bookmark::save(pool, &bookmark, &output.text_content).await {
         Ok(bookmark_saved) => bookmark_saved,
         Err(crate::error::Error::ConstraintViolation { constraint, .. })
@@ -213,21 +225,6 @@ async fn handle_task(
             });
         }
     };
-
-    save_static_content(
-        config,
-        &bookmark_saved,
-        &output.images,
-        &output.html,
-        &task.user_id,
-    )
-    .await
-    .with_context(|| {
-        format!(
-            "save_static_content: bookmark_id={}",
-            bookmark_saved.bookmark_id
-        )
-    })?;
 
     info!(
         url = task.url,
