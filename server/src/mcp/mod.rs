@@ -58,8 +58,8 @@ async fn mcp_bearer_auth(
 }
 
 /// Build the `/mcp` router. Mount the rmcp `StreamableHttpService` behind
-/// the bearer-token middleware. Stateful session management is disabled
-/// (`NeverSessionManager`); each request is processed independently.
+/// the bearer-token middleware. `LocalSessionManager` keeps the MCP sessions
+/// in memory, so a restart drops them.
 ///
 /// `AppContext` is expected to already be installed as an `Extension` on
 /// the outer application (see `main.rs`); the auth middleware reads it from

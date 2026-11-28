@@ -23,7 +23,7 @@ Rust workspace (`server`, `cli`, `spa`, `shared`). Nix flake provides the toolch
 - Tools (see `server/src/mcp/server.rs`): `list_bookmarks`, `get_bookmark`, `create_bookmark`, `delete_bookmark`, `list_tags`, `get_bookmarks_by_tag`, `set_tags`, `append_tags`, `search_bookmarks`, `list_tasks`, `rag_query`, `rag_history`.
 - `rag_query` / `rag_history` require an LLM provider; the others work without AI configured.
 - `Claim` was made `Clone` so it can be stashed in request extensions by the auth middleware.
-- Session management is `LocalSessionManager` (per-request); stateful sessions are intentionally disabled.
+- Session management is `LocalSessionManager`: MCP sessions live in memory and a restart drops them.
 
 ## Architecture notes
 - `server`: Axum API + background daemons. DB layer in `server/src/db/`, handlers in `server/src/endpoints/`. Uses `deadpool-postgres`, `pgvector`, `rig-core` for LLM providers, `headless_chrome`/Browserless for content extraction.
