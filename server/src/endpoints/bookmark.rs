@@ -6,7 +6,7 @@ use axum_macros::debug_handler;
 use shared::{
     Bookmark, BookmarkTask, Bookmarks, NewBookmark, TagCount, TagOperation, Tags, TagsWithCounters,
 };
-use tracing::{debug, error, info};
+use tracing::{error, info};
 use url::Url;
 use uuid::Uuid;
 
@@ -30,13 +30,7 @@ async fn get_bookmarks(
     claims: Claim,
     Extension(app_context): Extension<AppContext>,
 ) -> Result<Json<Bookmarks>> {
-    debug!(user_id = %claims.user_id, "Fetching all bookmarks");
     let bookmarks = bookmark::get_by_user(&app_context.pool, claims.user_id).await?;
-    info!(
-        user_id = %claims.user_id,
-        bookmark_count = %bookmarks.len(),
-        "Retrieved bookmarks"
-    );
     Ok(Json(Bookmarks { bookmarks }))
 }
 
@@ -45,17 +39,11 @@ async fn get_all_tags(
     claims: Claim,
     Extension(app_context): Extension<AppContext>,
 ) -> Result<Json<TagsWithCounters>> {
-    debug!(user_id = %claims.user_id, "Fetching tag counts");
-    let tags = bookmark::get_tag_count_by_user(&app_context.pool, claims.user_id).await?;
-    let tags = tags
+    let tags = bookmark::get_tag_count_by_user(&app_context.pool, claims.user_id)
+        .await?
         .into_iter()
         .map(|(tag, count)| TagCount { tag, count })
-        .collect::<Vec<_>>();
-    info!(
-        user_id = %claims.user_id,
-        tag_count = %tags.len(),
-        "Retrieved unique tags"
-    );
+        .collect();
     Ok(Json(TagsWithCounters { tags }))
 }
 
@@ -65,19 +53,8 @@ async fn get_bookmarks_by_tag(
     Extension(app_context): Extension<AppContext>,
     Path(tag): Path<String>,
 ) -> Result<Json<Bookmarks>> {
-    debug!(
-        user_id = %claims.user_id,
-        tag = %tag,
-        "Fetching bookmarks with tag"
-    );
     let tag = tag.to_lowercase();
     let bookmarks = bookmark::get_by_tag(&app_context.pool, claims.user_id, &tag).await?;
-    info!(
-        user_id = %claims.user_id,
-        tag = %tag,
-        bookmark_count = %bookmarks.len(),
-        "Found bookmarks with tag"
-    );
     Ok(Json(Bookmarks { bookmarks }))
 }
 
@@ -87,27 +64,10 @@ async fn get_bookmark(
     Extension(app_context): Extension<AppContext>,
     Path(id): Path<String>,
 ) -> Result<Json<Bookmark>> {
-    debug!(bookmark_id = %id, user_id = %claims.user_id, "Fetching bookmark");
-    let maybe_bookmark =
-        bookmark::get_with_user_data(&app_context.pool, claims.user_id, &id).await?;
-    match maybe_bookmark {
-        Some(bookmark) => {
-            info!(
-                bookmark_id = %bookmark.bookmark_id,
-                url = %bookmark.url,
-                "Bookmark retrieved"
-            );
-            Ok(Json(bookmark))
-        }
-        None => {
-            info!(
-                bookmark_id = %id,
-                user_id = %claims.user_id,
-                "Bookmark not found"
-            );
-            Err(Error::NotFound)
-        }
-    }
+    bookmark::get_with_user_data(&app_context.pool, claims.user_id, &id)
+        .await?
+        .map(Json)
+        .ok_or(Error::NotFound)
 }
 
 /// Delete a bookmark and its saved files. Returns `false` when the user has
@@ -190,20 +150,9 @@ async fn set_tags(
     Path(bookmark_id): Path<String>,
     Json(tags): Json<Tags>,
 ) -> Result<Json<Bookmark>> {
-    info!(
-        bookmark_id = %bookmark_id,
-        user_id = %claims.user_id,
-        new_tags = ?tags.tags,
-        "Setting tags for bookmark"
-    );
-    let updated = bookmark::update_tags(
-        &app_context.pool,
-        claims.user_id,
-        &bookmark_id,
-        &TagOperation::Set(tags.tags),
-    )
-    .await?;
-    info!(bookmark_id = %bookmark_id, "Tags successfully set");
+    let operation = TagOperation::Set(tags.tags);
+    let updated =
+        bookmark::update_tags(&app_context.pool, claims.user_id, &bookmark_id, &operation).await?;
     Ok(Json(updated))
 }
 
@@ -214,19 +163,8 @@ async fn append_tags(
     Path(bookmark_id): Path<String>,
     Json(tags): Json<Tags>,
 ) -> Result<Json<Bookmark>> {
-    info!(
-        bookmark_id = %bookmark_id,
-        user_id = %claims.user_id,
-        additional_tags = ?tags.tags,
-        "Appending tags to bookmark"
-    );
-    let updated = bookmark::update_tags(
-        &app_context.pool,
-        claims.user_id,
-        &bookmark_id,
-        &TagOperation::Append(tags.tags),
-    )
-    .await?;
-    info!(bookmark_id = %bookmark_id, "Tags successfully appended");
+    let operation = TagOperation::Append(tags.tags);
+    let updated =
+        bookmark::update_tags(&app_context.pool, claims.user_id, &bookmark_id, &operation).await?;
     Ok(Json(updated))
 }
