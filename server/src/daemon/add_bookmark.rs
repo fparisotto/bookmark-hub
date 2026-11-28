@@ -14,7 +14,6 @@ use tracing::{debug, error, info, warn};
 use url::Url;
 use uuid::Uuid;
 
-use super::DAEMON_IDLE_SLEEP;
 use crate::bookmark_identity::{canonicalize_url, domain_from_url, make_bookmark_id};
 use crate::chrome_client::{ChromeClient, ChromeConnection};
 use crate::db::{self, PgPool};
@@ -57,7 +56,7 @@ pub fn should_retry(task: &BookmarkTask) -> bool {
 pub async fn run(
     pool: &PgPool,
     config: &Config,
-    mut new_task_rx: tokio::sync::watch::Receiver<()>,
+    new_task_rx: tokio::sync::watch::Receiver<()>,
     new_bookmark_tx: tokio::sync::watch::Sender<()>,
 ) -> Result<()> {
     let http: HttpClient = HttpClient::builder()
@@ -73,46 +72,16 @@ pub async fn run(
     };
 
     let chrome_client = Arc::new(ChromeClient::new(chrome_connection));
-    let mut interval = tokio::time::interval(DAEMON_IDLE_SLEEP);
-    loop {
-        // Process all available tasks continuously
-        let mut any_processed = false;
-        loop {
-            match execute_step(pool, &http, &chrome_client, config).await {
-                Ok(has_tasks) => {
-                    if !has_tasks {
-                        // No more tasks, exit inner loop
-                        break;
-                    }
-                    any_processed = true;
-                    // Continue processing if there were tasks
-                }
-                Err(error) => {
-                    error!(?error, "Fail to process tasks");
-                    break; // Exit on error to avoid infinite loop
-                }
-            }
-        }
-
-        // Send signal if any tasks were processed
-        if any_processed {
+    super::run_loop("add_bookmark", new_task_rx, || async {
+        let has_tasks = execute_step(pool, &http, &chrome_client, config).await?;
+        if has_tasks {
             if let Err(error) = new_bookmark_tx.send(()) {
                 error!(?error, "Fail to send signal on new bookmark");
             }
         }
-
-        // Wait for notification or timeout when no tasks remain
-        tokio::select! {
-            _ = new_task_rx.changed() => {
-                info!("Notification received, checking for tasks...");
-                // Reset interval to avoid immediate timeout after notification
-                interval.reset();
-            }
-            _ = interval.tick() => {
-                info!("{DAEMON_IDLE_SLEEP:?} passed, checking for tasks...");
-            }
-        }
-    }
+        Ok(has_tasks)
+    })
+    .await
 }
 
 async fn execute_step(

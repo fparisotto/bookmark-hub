@@ -1,7 +1,10 @@
+use std::future::Future;
 use std::time::Duration;
 
-use chrono::Duration as ChronoDuration;
+use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use tracing::{debug, error};
 
+use crate::db::bookmark::AiGenerationStatus;
 use crate::LlmParams;
 
 pub mod add_bookmark;
@@ -32,6 +35,57 @@ impl AiDaemonSettings {
             text_claim_window: ChronoDuration::seconds(params.ai_text_claim_window_secs as i64),
             embed_claim_window: ChronoDuration::seconds(params.ai_embed_claim_window_secs as i64),
         })
+    }
+}
+
+/// Run `step` until it reports no more work or fails, then wait for a wake-up
+/// signal or for the idle period.
+pub(crate) async fn run_loop<F, Fut>(
+    name: &str,
+    mut wake: tokio::sync::watch::Receiver<()>,
+    mut step: F,
+) -> anyhow::Result<()>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = anyhow::Result<bool>>,
+{
+    let mut interval = tokio::time::interval(DAEMON_IDLE_SLEEP);
+    loop {
+        loop {
+            match step().await {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(error) => {
+                    error!(daemon = name, ?error, "Daemon step failed");
+                    break;
+                }
+            }
+        }
+
+        tokio::select! {
+            _ = wake.changed() => {
+                debug!(daemon = name, "Notification received, checking for tasks");
+                interval.reset();
+            }
+            _ = interval.tick() => {
+                debug!(daemon = name, "{DAEMON_IDLE_SLEEP:?} passed, checking for tasks");
+            }
+        }
+    }
+}
+
+/// State to store after an AI task fails: the status, the attempt count and
+/// the time of the next attempt.
+pub(crate) fn ai_failure_state(previous_attempts: i16) -> (AiGenerationStatus, i16, DateTime<Utc>) {
+    let attempts = previous_attempts + 1;
+    if attempts >= AI_GENERATION_MAX_RETRIES {
+        (AiGenerationStatus::Fail, attempts, Utc::now())
+    } else {
+        (
+            AiGenerationStatus::Pending,
+            attempts,
+            Utc::now() + ai_generation_backoff(attempts),
+        )
     }
 }
 
