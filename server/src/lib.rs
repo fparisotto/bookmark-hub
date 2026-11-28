@@ -46,8 +46,13 @@ pub struct Config {
     #[clap(flatten)]
     pub llm: LlmParams,
 
-    #[clap(flatten)]
-    pub chrome: Option<ChromeParams>,
+    /// Host of a remote Chrome (Browserless). A local Chrome starts when it
+    /// is not set.
+    #[arg(long, env = "CHROME_HOST")]
+    pub chrome_host: Option<String>,
+
+    #[arg(long, env = "CHROME_PORT", default_value = "9222")]
+    pub chrome_port: u16,
 
     #[arg(long, env = "APP_BIND", default_value = "[::]:3000")]
     pub bind: SocketAddr,
@@ -231,15 +236,6 @@ impl LlmParams {
         );
         Ok(())
     }
-}
-
-#[derive(Debug, Clone, Args)]
-pub struct ChromeParams {
-    #[arg(long, env = "CHROME_HOST")]
-    pub chrome_host: String,
-
-    #[arg(long, env = "CHROME_PORT", default_value = "9222")]
-    pub chrome_port: u16,
 }
 
 #[derive(Debug, Clone, Args)]

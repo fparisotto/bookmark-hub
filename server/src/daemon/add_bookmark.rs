@@ -64,10 +64,10 @@ pub async fn run(
         .timeout(std::time::Duration::from_secs(30))
         .build()
         .context("Failed to build HTTP client for bookmark ingestion")?;
-    let chrome_connection = match &config.chrome {
-        Some(chrome_params) => ChromeConnection::Remote {
-            host: chrome_params.chrome_host.clone(),
-            port: chrome_params.chrome_port,
+    let chrome_connection = match &config.chrome_host {
+        Some(host) => ChromeConnection::Remote {
+            host: host.clone(),
+            port: config.chrome_port,
         },
         None => ChromeConnection::Local,
     };
