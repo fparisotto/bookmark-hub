@@ -269,8 +269,9 @@ pub async fn update_tags(
     );
     let client = pool.get().await?;
     let row = client
-        .query_one(&sql, &[&tags, &bookmark_id, &user_id])
-        .await?;
+        .query_opt(&sql, &[&tags, &bookmark_id, &user_id])
+        .await?
+        .ok_or(Error::NotFound)?;
     let result = RowBookmark::try_from_row(&row)
         .map(Bookmark::from)
         .map_err(Error::from)?;
