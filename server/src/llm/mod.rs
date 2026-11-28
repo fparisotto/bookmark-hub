@@ -98,12 +98,15 @@ impl LlmLimiter {
         }
     }
 
+    /// Background work takes its `background` permit before a `total`
+    /// permit, so work that waits for a background slot holds no slot that
+    /// interactive work can use.
     async fn acquire(&self, class: LlmWorkClass, kind: LlmRequestKind) -> Result<RequestPermit> {
-        let total = self.total.clone().acquire_owned().await?;
         let background = match class {
             LlmWorkClass::Interactive => None,
             LlmWorkClass::Background => Some(self.background.clone().acquire_owned().await?),
         };
+        let total = self.total.clone().acquire_owned().await?;
 
         match (class, kind) {
             (LlmWorkClass::Interactive, LlmRequestKind::Text) => {
@@ -217,4 +220,44 @@ fn is_retriable_llm_error(error: &anyhow::Error) -> bool {
         || message.contains("connection reset")
         || message.contains("temporarily unavailable")
         || message.contains("server error")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn background_work_that_waits_leaves_a_slot_for_interactive_work() {
+        let limiter = Arc::new(LlmLimiter {
+            total: Arc::new(Semaphore::new(2)),
+            background: Arc::new(Semaphore::new(1)),
+            text_interactive: RateGate::new(None),
+            text_background: RateGate::new(None),
+            embed_interactive: RateGate::new(None),
+            embed_background: RateGate::new(None),
+        });
+
+        let _running = limiter
+            .acquire(LlmWorkClass::Background, LlmRequestKind::Text)
+            .await
+            .unwrap();
+        let waiting = tokio::spawn({
+            let limiter = limiter.clone();
+            async move {
+                limiter
+                    .acquire(LlmWorkClass::Background, LlmRequestKind::Text)
+                    .await
+                    .map(drop)
+            }
+        });
+        tokio::task::yield_now().await;
+
+        let interactive = tokio::time::timeout(
+            Duration::from_secs(1),
+            limiter.acquire(LlmWorkClass::Interactive, LlmRequestKind::Text),
+        )
+        .await;
+        assert!(interactive.is_ok(), "interactive work got no slot");
+        waiting.abort();
+    }
 }
