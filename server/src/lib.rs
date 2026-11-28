@@ -62,6 +62,10 @@ pub struct Config {
     #[arg(long, env = "APP_MCP_ALLOWED_HOSTS")]
     pub mcp_allowed_hosts: Option<String>,
 
+    /// Refuse new accounts. Set it after the accounts you need exist.
+    #[arg(long, env = "APP_DISABLE_SIGNUP")]
+    pub disable_signup: bool,
+
     #[arg(long, env = "APP_DATA_DIR")]
     pub data_dir: PathBuf,
 }

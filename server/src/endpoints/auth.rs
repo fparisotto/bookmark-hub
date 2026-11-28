@@ -102,6 +102,9 @@ async fn sign_up(
     Json(payload): Json<SignUpRequest>,
 ) -> Result<Json<SignUpResponse>> {
     info!(username = %payload.username, "User signup attempt");
+    if app_context.config.disable_signup {
+        return Err(Error::Forbidden);
+    }
     let rate_limit_key = auth_rate_limit_key("sign-up", &payload.username, client_addr);
     let decision = app_context.auth_rate_limiter.check(rate_limit_key.clone());
     if !decision.allowed {

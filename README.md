@@ -96,6 +96,9 @@ export PG_DATABASE=bookmark_hub
 export HMAC_KEY=your_secret_key
 export APP_DATA_DIR=/path/to/data
 
+# Optional: refuse new accounts (set it after you create yours)
+export APP_DISABLE_SIGNUP=true
+
 # Optional: Chrome Automation
 export CHROME_HOST=localhost
 export CHROME_PORT=3001
