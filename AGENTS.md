@@ -27,7 +27,7 @@ Rust workspace (`server`, `cli`, `spa`, `shared`). Nix flake provides the toolch
 
 ## Architecture notes
 - `server`: Axum API + background daemons. DB layer in `server/src/db/`, handlers in `server/src/endpoints/`. Uses `deadpool-postgres`, `pgvector`, `rig-core` for LLM providers, `headless_chrome`/Browserless for content extraction.
-- `spa`: Yew WASM app built with Trunk; output goes to `spa/dist`, which the server serves when `SPA_DIST` is set (flake sets it at build time).
+- `spa`: Yew WASM app built with Trunk; output goes to `spa/dist`, which the server serves from the path in `SPA_DIST` at **compile time** (the flake sets it; the devShell uses `spa/dist`). Paths that are not files get `index.html`.
 - `shared`: types shared between crates; depend on it via `path = "../shared"`.
 - SQL migrations are numbered files in `server/schema/` (currently `1_*` through `9_*`). Add new ones with the next sequential prefix; do not edit applied migrations.
 - AI features (tagging, summarization, embeddings, RAG) are **disabled unless `LLM_TEXT_MODEL` is set**. Provider is `ollama` by default; cloud providers need their respective `*_API_KEY`. See README for the full env matrix.

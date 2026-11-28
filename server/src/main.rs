@@ -1,5 +1,6 @@
 use std::future::pending;
 use std::io;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,7 +14,7 @@ use server::llm::LlmClient;
 use server::{daemon, db, endpoints, mcp, AppContext, Config};
 use tokio::signal::unix::SignalKind;
 use tower_http::cors::{Any, CorsLayer};
-use tower_http::services::ServeDir;
+use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 use tracing::level_filters::LevelFilter;
 use tracing::{debug, error, info, warn};
@@ -193,13 +194,18 @@ async fn setup_app(
         llm_client,
     };
 
+    // The SPA routes by URL path, so a path that is not a file gets the app
+    // shell.
+    let spa_dist = Path::new(env!("SPA_DIST"));
+    let spa = ServeDir::new(spa_dist).fallback(ServeFile::new(spa_dist.join("index.html")));
+
     let metrics = HttpMetricsLayerBuilder::new().build();
     let mut app = Router::new()
         .nest("/api/v1", endpoints::routers_v1())
         .merge(endpoints::health_check())
         .merge(endpoints::static_content(config))
         .merge(mcp::router(config.mcp_allowed_hosts.as_deref()))
-        .fallback_service(ServeDir::new(env!("SPA_DIST")))
+        .fallback_service(spa)
         .layer(metrics)
         .layer(Extension(app_state))
         .layer(TraceLayer::new_for_http());

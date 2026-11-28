@@ -64,9 +64,6 @@ pub struct Config {
 
     #[arg(long, env = "APP_DATA_DIR")]
     pub data_dir: PathBuf,
-
-    #[arg(long, env = "SPA_DIST")]
-    pub spa_dir_dir: PathBuf,
 }
 
 #[derive(Debug, Clone, Args)]
