@@ -281,3 +281,82 @@ pub struct RagHistoryResponse {
     pub sessions: Vec<RagSessionWithSources>,
     pub total_count: usize,
 }
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, EnumString, AsRefStr,
+)]
+#[serde(rename_all = "lowercase")]
+#[strum(serialize_all = "lowercase")]
+pub enum ChatSessionStatus {
+    #[default]
+    Idle,
+    /// A turn runs. The session accepts no new message.
+    Running,
+    /// The last turn failed. The session accepts a new message.
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatSession {
+    pub session_id: Uuid,
+    pub title: String,
+    pub status: ChatSessionStatus,
+    pub error: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatSessions {
+    pub sessions: Vec<ChatSession>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, EnumString, AsRefStr)]
+#[serde(rename_all = "lowercase")]
+#[strum(serialize_all = "lowercase")]
+pub enum ChatRole {
+    User,
+    Assistant,
+    Tool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: serde_json::Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMessage {
+    pub seq: i32,
+    pub role: ChatRole,
+    /// Text of a user or assistant message, result of a tool call.
+    pub content: Option<String>,
+    /// The tool calls of an assistant message.
+    pub tool_calls: Option<Vec<ChatToolCall>>,
+    /// Tool messages: the call that this message answers.
+    pub tool_call_id: Option<String>,
+    pub tool_name: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMessages {
+    pub status: ChatSessionStatus,
+    pub error: Option<String>,
+    pub messages: Vec<ChatMessage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NewChatMessage {
+    pub content: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatCapabilities {
+    /// False when the server has no LLM provider.
+    pub enabled: bool,
+    /// Names of the tools that the chat model can call.
+    pub tools: Vec<String>,
+}

@@ -30,7 +30,7 @@ Rust workspace (`server`, `cli`, `spa`, `shared`). Nix flake provides the toolch
 - `server`: Axum API + background daemons. DB layer in `server/src/db/`, handlers in `server/src/endpoints/`. Uses `deadpool-postgres`, `pgvector`, `rig-core` for LLM providers, `headless_chrome`/Browserless for content extraction.
 - `spa`: Yew WASM app built with Trunk; output goes to `spa/dist`, which the server serves from the path in `SPA_DIST` at **compile time** (the flake sets it; the devShell uses `spa/dist`). Paths that are not files get `index.html`.
 - `shared`: types shared between crates; depend on it via `path = "../shared"`.
-- SQL migrations are numbered files in `server/schema/` (currently `1_*` through `10_*`). Add new ones with the next sequential prefix; do not edit applied migrations.
+- SQL migrations are numbered files in `server/schema/` (currently `1_*` through `11_*`). Add new ones with the next sequential prefix; do not edit applied migrations.
 - AI features (tagging, summarization, embeddings, RAG) are **disabled unless `LLM_TEXT_MODEL` is set**. Provider is `ollama` by default; cloud providers need their respective `*_API_KEY`. See README for the full env matrix.
 - `mcp`: optional MCP server (`server/src/mcp/`) exposed at `POST /mcp` via the rmcp Streamable HTTP transport (`rmcp` crate). Reuses the REST `Claim` JWT for bearer auth (`mcp::mcp_bearer_auth`) and the same `AppContext` for DB access. Tool handlers live in `server/src/mcp/server.rs` (`#[tool_router]` impl) and call the functions in `server/src/tools/`. Mounted in `main.rs` via `.merge(mcp::router())`.
 
