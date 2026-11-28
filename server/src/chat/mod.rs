@@ -18,6 +18,8 @@ use crate::AppContext;
 
 pub mod harness;
 pub mod history;
+#[cfg(test)]
+mod replay_tests;
 
 use harness::{ChatModel, Harness, MessageSink, ToolExecutor};
 
