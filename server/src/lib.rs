@@ -21,6 +21,7 @@ pub mod mcp;
 pub mod rag;
 pub mod readability;
 pub mod tokenizer;
+pub mod tools;
 
 pub const TEXT_AI_PIPELINE_VERSION: i32 = 1;
 pub const EMBEDDING_PIPELINE_VERSION: i32 = 1;

@@ -247,6 +247,7 @@ Available tools:
 |---|---|
 | `list_bookmarks` | List all bookmarks for the user, newest first |
 | `get_bookmark` | Fetch a single bookmark by id |
+| `read_bookmark` | Read the stored text of a bookmark, in pages of up to 8000 characters |
 | `create_bookmark` | Queue a URL for ingestion; optional initial tags |
 | `delete_bookmark` | Delete a bookmark by id (and its static files) |
 | `list_tags` | List the user's tags with usage counts |
@@ -254,11 +255,12 @@ Available tools:
 | `set_tags` | Replace a bookmark's tags |
 | `append_tags` | Add tags to a bookmark, preserving existing ones |
 | `search_bookmarks` | Full-text + tag-filter search |
+| `semantic_search` | Search bookmark text by meaning, through the embeddings (requires an LLM provider) |
 | `list_tasks` | Paginated list of ingestion tasks (pending/done/fail) |
 | `rag_query` | Ask a question answered from your bookmark content (requires an LLM provider) |
 | `rag_history` | List past RAG question/answer sessions |
 
-RAG tools (`rag_query`, `rag_history`) are only useful when an LLM provider is configured (see [LLM Provider Configuration](#llm-provider-configuration)).
+`semantic_search` and the RAG tools (`rag_query`, `rag_history`) are only useful when an LLM provider is configured (see [LLM Provider Configuration](#llm-provider-configuration)).
 
 ### Connecting a client
 
