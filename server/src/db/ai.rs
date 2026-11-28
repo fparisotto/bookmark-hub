@@ -5,7 +5,7 @@ use tracing::{debug, info};
 use uuid::Uuid;
 
 use super::PgPool;
-use crate::db::bookmark::{AiGenerationStatus, BookmarkGenerationCandidate};
+use crate::db::bookmark::{AiGenerationStatus, BookmarkGenerationCandidate, RowBookmark};
 use crate::error::{Error, Result};
 
 const MAX_FAILURE_REASON_LEN: usize = 2048;
@@ -29,35 +29,6 @@ pub struct BookmarkAiChunk {
     pub tags: Vec<String>,
 }
 
-#[derive(Debug, Clone, FromRow)]
-struct RowBookmark {
-    bookmark_id: String,
-    user_id: Uuid,
-    url: String,
-    domain: String,
-    title: String,
-    tags: Option<Vec<String>>,
-    summary: Option<String>,
-    created_at: DateTime<Utc>,
-    updated_at: Option<DateTime<Utc>>,
-}
-
-impl From<RowBookmark> for Bookmark {
-    fn from(value: RowBookmark) -> Self {
-        Self {
-            bookmark_id: value.bookmark_id,
-            user_id: value.user_id,
-            url: value.url,
-            domain: value.domain,
-            title: value.title,
-            tags: value.tags,
-            summary: value.summary,
-            created_at: value.created_at,
-            updated_at: value.updated_at,
-        }
-    }
-}
-
 fn truncate_fail_reason(fail_reason: &str) -> String {
     if fail_reason.chars().count() <= MAX_FAILURE_REASON_LEN {
         return fail_reason.to_string();
@@ -77,7 +48,6 @@ pub async fn claim_bookmarks_pending_text_ai(
         FROM bookmark
         WHERE text_ai_status = 'pending'
           AND text_ai_next_attempt_at <= $1
-          AND (summary_status = 'pending' OR tag_status = 'pending')
         ORDER BY text_ai_next_attempt_at ASC, created_at ASC
         FOR UPDATE SKIP LOCKED
         LIMIT $2;
@@ -93,14 +63,11 @@ pub async fn claim_bookmarks_pending_text_ai(
                 .map(Bookmark::from)
                 .map_err(Error::from)?;
             let attempts: i16 = row.try_get("text_ai_attempts").map_err(Error::from)?;
-            let summary_status: AiGenerationStatus =
-                row.try_get("summary_status").map_err(Error::from)?;
-            let tag_status: AiGenerationStatus = row.try_get("tag_status").map_err(Error::from)?;
             Ok(BookmarkGenerationCandidate {
-                bookmark,
                 attempts,
-                needs_summary: summary_status == AiGenerationStatus::Pending,
-                needs_tags: tag_status == AiGenerationStatus::Pending,
+                needs_summary: bookmark.summary.is_none(),
+                needs_tags: bookmark.tags.is_none(),
+                bookmark,
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -348,10 +315,8 @@ pub async fn complete_text_ai_outputs(
         .await?
         .execute(
             "UPDATE bookmark
-             SET summary = $1,
-                 tags = $2,
-                 summary_status = 'done',
-                 tag_status = 'done',
+             SET summary = COALESCE(summary, $1),
+                 tags = COALESCE(tags, $2),
                  text_ai_status = 'done',
                  text_ai_attempts = 0,
                  text_ai_next_attempt_at = now(),
@@ -419,15 +384,6 @@ pub async fn mark_embedding_success(
         )
         .await?;
     Ok(())
-}
-
-pub async fn mark_embedding_done_without_chunks(
-    pool: &PgPool,
-    user_id: Uuid,
-    bookmark_id: &str,
-    pipeline_version: i32,
-) -> Result<()> {
-    mark_embedding_success(pool, user_id, bookmark_id, pipeline_version).await
 }
 
 pub async fn reset_embedding_generation_state(pool: &PgPool, pipeline_version: i32) -> Result<()> {

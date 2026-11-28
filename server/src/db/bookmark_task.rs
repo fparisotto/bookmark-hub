@@ -80,6 +80,12 @@ pub async fn create(
     url: Url,
     tags: Vec<String>,
 ) -> Result<BookmarkTask> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(Error::unprocessable_entity([(
+            "url",
+            "url must use http or https",
+        )]));
+    }
     const SQL: &str = r#"INSERT INTO "bookmark_task" (user_id, url, status, tags)
     VALUES ($1, $2, $3, $4) RETURNING "bookmark_task".*;"#;
     let client = pool.get().await?;
@@ -188,7 +194,7 @@ pub async fn search(
     let url_pattern = request.url.as_ref().map(|e| format!("%{e}%"));
     if let Some(url_pattern) = &url_pattern {
         params.push(url_pattern);
-        filters.push(format!("bt.url LIKE ${}", params.len()));
+        filters.push(format!("bt.url ILIKE ${}", params.len()));
     }
 
     if let Some(tags) = &request.tags {
@@ -206,8 +212,11 @@ pub async fn search(
 
     if let Some(last_task_id) = &request.last_task_id {
         params.push(last_task_id);
-        // This requires an ORDER BY clause for stable pagination
-        filters.push(format!("bt.task_id > ${}", params.len()));
+        filters.push(format!(
+            "(bt.created_at, bt.task_id) < \
+             (SELECT created_at, task_id FROM bookmark_task WHERE task_id = ${})",
+            params.len()
+        ));
     }
 
     if let Some(to_created_at) = &request.to_created_at {
@@ -227,10 +236,11 @@ pub async fn search(
     };
 
     let page_size = request.page_size.unwrap_or(25) as usize;
-    // Order by task_id for stable pagination using `last_task_id`
-    // Fetch one extra row to determine if there are more results
+    // Newest first; task_id breaks ties so that `last_task_id` pagination is
+    // stable. One extra row tells if there are more results.
     let sql = format!(
-        "SELECT * FROM bookmark_task bt {filter_clause} ORDER BY bt.task_id ASC LIMIT {}",
+        "SELECT * FROM bookmark_task bt {filter_clause} \
+         ORDER BY bt.created_at DESC, bt.task_id DESC LIMIT {}",
         page_size + 1
     );
 

@@ -46,8 +46,13 @@ pub struct Config {
     #[clap(flatten)]
     pub llm: LlmParams,
 
-    #[clap(flatten)]
-    pub chrome: Option<ChromeParams>,
+    /// Host of a remote Chrome (Browserless). A local Chrome starts when it
+    /// is not set.
+    #[arg(long, env = "CHROME_HOST")]
+    pub chrome_host: Option<String>,
+
+    #[arg(long, env = "CHROME_PORT", default_value = "9222")]
+    pub chrome_port: u16,
 
     #[arg(long, env = "APP_BIND", default_value = "[::]:3000")]
     pub bind: SocketAddr,
@@ -62,11 +67,12 @@ pub struct Config {
     #[arg(long, env = "APP_MCP_ALLOWED_HOSTS")]
     pub mcp_allowed_hosts: Option<String>,
 
+    /// Refuse new accounts. Set it after the accounts you need exist.
+    #[arg(long, env = "APP_DISABLE_SIGNUP")]
+    pub disable_signup: bool,
+
     #[arg(long, env = "APP_DATA_DIR")]
     pub data_dir: PathBuf,
-
-    #[arg(long, env = "SPA_DIST")]
-    pub spa_dir_dir: PathBuf,
 }
 
 #[derive(Debug, Clone, Args)]
@@ -204,6 +210,14 @@ impl LlmParams {
             self.llm_max_in_flight_background <= self.llm_max_in_flight_total,
             "LLM_MAX_IN_FLIGHT_BACKGROUND must be less than or equal to LLM_MAX_IN_FLIGHT_TOTAL"
         );
+        for (name, rpm) in [
+            ("LLM_TEXT_RPM_INTERACTIVE", self.llm_text_rpm_interactive),
+            ("LLM_TEXT_RPM_BACKGROUND", self.llm_text_rpm_background),
+            ("LLM_EMBED_RPM_INTERACTIVE", self.llm_embed_rpm_interactive),
+            ("LLM_EMBED_RPM_BACKGROUND", self.llm_embed_rpm_background),
+        ] {
+            ensure!(rpm != Some(0), "{name} must be greater than 0");
+        }
         ensure!(
             self.ai_text_claim_window_secs > 0,
             "AI_TEXT_CLAIM_WINDOW_SECS must be greater than 0"
@@ -222,15 +236,6 @@ impl LlmParams {
         );
         Ok(())
     }
-}
-
-#[derive(Debug, Clone, Args)]
-pub struct ChromeParams {
-    #[arg(long, env = "CHROME_HOST")]
-    pub chrome_host: String,
-
-    #[arg(long, env = "CHROME_PORT", default_value = "9222")]
-    pub chrome_port: u16,
 }
 
 #[derive(Debug, Clone, Args)]

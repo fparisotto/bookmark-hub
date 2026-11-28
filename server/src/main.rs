@@ -1,19 +1,19 @@
 use std::future::pending;
 use std::io;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::bail;
 use axum::http::{header, HeaderValue, Method};
 use axum::{Extension, Router};
-use axum_otel_metrics::HttpMetricsLayerBuilder;
 use clap::Parser;
 use server::db::PgPool;
 use server::llm::LlmClient;
 use server::{daemon, db, endpoints, mcp, AppContext, Config};
 use tokio::signal::unix::SignalKind;
-use tower_http::cors::{Any, CorsLayer};
-use tower_http::services::ServeDir;
+use tower_http::cors::{AllowOrigin, Any, CorsLayer};
+use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 use tracing::level_filters::LevelFilter;
 use tracing::{debug, error, info, warn};
@@ -113,53 +113,25 @@ async fn main() -> anyhow::Result<()> {
             }
             info!("App server stopped");
         },
-        result = add_bookmark_daemon => {
-            match result {
-                Ok(Err(error)) => {
-                    error!(?error, "Add bookmark daemon error");
-                    std::process::exit(1);
-                },
-                Err(error) => {
-                    error!(?error, "Join error in add bookmark daemon");
-                    std::process::exit(1);
-                },
-                Ok(Ok(_)) => {
-                    info!("Add bookmark daemon stopped");
-                }
-            }
-        },
-        result = text_ai_daemon => {
-            match result {
-                Ok(Err(error)) => {
-                    error!(?error, "Unified text AI daemon error");
-                    std::process::exit(1);
-                },
-                Err(error) => {
-                    error!(?error, "Join error in unified text AI daemon");
-                    std::process::exit(1);
-                },
-                Ok(Ok(_)) => {
-                    info!("Unified text AI daemon stopped");
-                }
-            }
-        }
-        result = embeddings_daemon => {
-            match result {
-                Ok(Err(error)) => {
-                    error!(?error, "Embeddings daemon error");
-                    std::process::exit(1);
-                },
-                Err(error) => {
-                    error!(?error, "Join error in embeddings daemon");
-                    std::process::exit(1);
-                },
-                Ok(Ok(_)) => {
-                    info!("Embeddings daemon stopped");
-                }
-            }
-        }
+        result = add_bookmark_daemon => exit_on_daemon_end("add_bookmark", result),
+        result = text_ai_daemon => exit_on_daemon_end("text_ai", result),
+        result = embeddings_daemon => exit_on_daemon_end("embeddings", result),
     }
     Ok(())
+}
+
+fn exit_on_daemon_end(name: &str, result: Result<anyhow::Result<()>, tokio::task::JoinError>) {
+    match result {
+        Ok(Ok(())) => info!(daemon = name, "Daemon stopped"),
+        Ok(Err(error)) => {
+            error!(daemon = name, ?error, "Daemon error");
+            std::process::exit(1);
+        }
+        Err(error) => {
+            error!(daemon = name, ?error, "Join error in daemon");
+            std::process::exit(1);
+        }
+    }
 }
 
 async fn shutdown_signal() {
@@ -193,32 +165,32 @@ async fn setup_app(
         llm_client,
     };
 
-    let metrics = HttpMetricsLayerBuilder::new().build();
+    // The SPA routes by URL path, so a path that is not a file gets the app
+    // shell.
+    let spa_dist = Path::new(env!("SPA_DIST"));
+    let spa = ServeDir::new(spa_dist).fallback(ServeFile::new(spa_dist.join("index.html")));
+
     let mut app = Router::new()
         .nest("/api/v1", endpoints::routers_v1())
         .merge(endpoints::health_check())
         .merge(endpoints::static_content(config))
         .merge(mcp::router(config.mcp_allowed_hosts.as_deref()))
-        .fallback_service(ServeDir::new(env!("SPA_DIST")))
-        .layer(metrics)
+        .fallback_service(spa)
         .layer(Extension(app_state))
         .layer(TraceLayer::new_for_http());
 
     if let Some(origin) = &config.cors_allow_origin {
-        let cors = if origin == "*" {
-            CorsLayer::new()
-                .allow_origin(Any)
-                .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
-                .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+        let allow_origin: AllowOrigin = if origin == "*" {
+            Any.into()
         } else {
-            CorsLayer::new()
-                .allow_origin(
-                    HeaderValue::from_str(origin)
-                        .map_err(|_| anyhow::anyhow!("Invalid APP_CORS_ALLOW_ORIGIN value"))?,
-                )
-                .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
-                .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+            HeaderValue::from_str(origin)
+                .map_err(|_| anyhow::anyhow!("Invalid APP_CORS_ALLOW_ORIGIN value"))?
+                .into()
         };
+        let cors = CorsLayer::new()
+            .allow_origin(allow_origin)
+            .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
+            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
         app = app.layer(cors);
     }
 

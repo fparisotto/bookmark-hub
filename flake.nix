@@ -86,20 +86,13 @@
         });
 
         serverImage =
-          let
-            spaDistLayer = pkgs.runCommand "spa-dist-layer" { } ''
-              mkdir -p $out/data
-              cp ${spaPackage}/* $out/data/
-            '';
-          in
           pkgs.dockerTools.buildLayeredImage {
             name = "bookmark-hub";
             tag = "latest";
             created = "now";
-            contents = [ serverPackage spaDistLayer pkgs.coreutils pkgs.bash pkgs.cacert pkgs.chromium pkgs.curl ];
+            contents = [ serverPackage pkgs.coreutils pkgs.bash pkgs.cacert pkgs.chromium pkgs.curl ];
             config = {
               Env = [
-                "SPA_DIST=/data"
                 "RUST_LOG=info"
               ];
               ExposedPorts = { "3000/tcp" = { }; };

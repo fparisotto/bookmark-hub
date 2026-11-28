@@ -53,7 +53,6 @@ run-server:
     --chrome-host localhost \
     --chrome-port 3001 \
     --data-dir "$DATA_DIR" \
-    --spa-dir-dir spa/dist \
     --ollama-url "http://localhost:11434" \
     --llm-text-model "qwen3.5:4b" \
     --llm-embedding-model "qwen3-embedding:0.6b"

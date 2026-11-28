@@ -69,7 +69,6 @@ pub async fn build_llm_client(params: &LlmParams) -> Result<Option<LlmClient>> {
     )?;
 
     Ok(Some(LlmClient {
-        text_provider: params.llm_provider.clone(),
         text_model,
         text,
         embedding_provider: emb_provider.to_string(),

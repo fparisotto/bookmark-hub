@@ -14,7 +14,6 @@ use tracing::{debug, error, info, warn};
 use url::Url;
 use uuid::Uuid;
 
-use super::DAEMON_IDLE_SLEEP;
 use crate::bookmark_identity::{canonicalize_url, domain_from_url, make_bookmark_id};
 use crate::chrome_client::{ChromeClient, ChromeConnection};
 use crate::db::{self, PgPool};
@@ -23,12 +22,9 @@ use crate::{readability, Config};
 const TASK_MAX_RETRIES: i16 = 5;
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // FIXME: use or remove fields
 struct Image {
     id: String,
-    original_url: String,
     original_src: String,
-    content_type: String,
     bytes: Vec<u8>,
 }
 
@@ -57,62 +53,32 @@ pub fn should_retry(task: &BookmarkTask) -> bool {
 pub async fn run(
     pool: &PgPool,
     config: &Config,
-    mut new_task_rx: tokio::sync::watch::Receiver<()>,
+    new_task_rx: tokio::sync::watch::Receiver<()>,
     new_bookmark_tx: tokio::sync::watch::Sender<()>,
 ) -> Result<()> {
     let http: HttpClient = HttpClient::builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()
         .context("Failed to build HTTP client for bookmark ingestion")?;
-    let chrome_connection = match &config.chrome {
-        Some(chrome_params) => ChromeConnection::Remote {
-            host: chrome_params.chrome_host.clone(),
-            port: chrome_params.chrome_port,
+    let chrome_connection = match &config.chrome_host {
+        Some(host) => ChromeConnection::Remote {
+            host: host.clone(),
+            port: config.chrome_port,
         },
         None => ChromeConnection::Local,
     };
 
     let chrome_client = Arc::new(ChromeClient::new(chrome_connection));
-    let mut interval = tokio::time::interval(DAEMON_IDLE_SLEEP);
-    loop {
-        // Process all available tasks continuously
-        let mut any_processed = false;
-        loop {
-            match execute_step(pool, &http, &chrome_client, config).await {
-                Ok(has_tasks) => {
-                    if !has_tasks {
-                        // No more tasks, exit inner loop
-                        break;
-                    }
-                    any_processed = true;
-                    // Continue processing if there were tasks
-                }
-                Err(error) => {
-                    error!(?error, "Fail to process tasks");
-                    break; // Exit on error to avoid infinite loop
-                }
-            }
-        }
-
-        // Send signal if any tasks were processed
-        if any_processed {
+    super::run_loop("add_bookmark", new_task_rx, || async {
+        let has_tasks = execute_step(pool, &http, &chrome_client, config).await?;
+        if has_tasks {
             if let Err(error) = new_bookmark_tx.send(()) {
                 error!(?error, "Fail to send signal on new bookmark");
             }
         }
-
-        // Wait for notification or timeout when no tasks remain
-        tokio::select! {
-            _ = new_task_rx.changed() => {
-                info!("Notification received, checking for tasks...");
-                // Reset interval to avoid immediate timeout after notification
-                interval.reset();
-            }
-            _ = interval.tick() => {
-                info!("{DAEMON_IDLE_SLEEP:?} passed, checking for tasks...");
-            }
-        }
-    }
+        Ok(has_tasks)
+    })
+    .await
 }
 
 async fn execute_step(
@@ -196,6 +162,18 @@ async fn handle_task(
         updated_at: None,
     };
 
+    // The files go first: a retry after a failed write must not find the
+    // bookmark row and take it for a duplicate.
+    save_static_content(
+        config,
+        &bookmark,
+        &output.images,
+        &output.html,
+        &task.user_id,
+    )
+    .await
+    .with_context(|| format!("save_static_content: bookmark_id={}", bookmark.bookmark_id))?;
+
     let bookmark_saved = match db::bookmark::save(pool, &bookmark, &output.text_content).await {
         Ok(bookmark_saved) => bookmark_saved,
         Err(crate::error::Error::ConstraintViolation { constraint, .. })
@@ -213,21 +191,6 @@ async fn handle_task(
             });
         }
     };
-
-    save_static_content(
-        config,
-        &bookmark_saved,
-        &output.images,
-        &output.html,
-        &task.user_id,
-    )
-    .await
-    .with_context(|| {
-        format!(
-            "save_static_content: bookmark_id={}",
-            bookmark_saved.bookmark_id
-        )
-    })?;
 
     info!(
         url = task.url,
@@ -437,13 +400,6 @@ async fn process_image_found(http: &Client, image_found: &ImageFound) -> Result<
         .await?
         .error_for_status()?;
 
-    let content_type = response
-        .headers()
-        .get("Content-Type")
-        .map(|v| v.to_str().unwrap_or("application/octet-stream"))
-        .unwrap_or("application/octet-stream")
-        .to_string();
-
     let bytes = response.bytes().await?.to_vec();
     let elapsed = start.elapsed();
 
@@ -451,15 +407,12 @@ async fn process_image_found(http: &Client, image_found: &ImageFound) -> Result<
         elapsed = ?elapsed,
         url = %image_found.url,
         size_bytes = %bytes.len(),
-        content_type = %content_type,
         "Image downloaded"
     );
 
     Ok(Image {
         id: image_found.id.clone(),
-        original_url: image_found.url.to_string(),
         original_src: image_found.src.to_string(),
-        content_type,
         bytes,
     })
 }

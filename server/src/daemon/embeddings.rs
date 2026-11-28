@@ -1,12 +1,9 @@
 use anyhow::{Context, Result};
 use chrono::Utc;
-use tracing::{debug, error, info, warn};
+use tracing::{debug, error, info};
 
-use super::{
-    ai_generation_backoff, AiDaemonSettings, AI_GENERATION_MAX_RETRIES, DAEMON_IDLE_SLEEP,
-};
+use super::{ai_failure_state, AiDaemonSettings};
 use crate::db::ai::{self, EmbeddingGenerationCandidate};
-use crate::db::bookmark::AiGenerationStatus;
 use crate::db::chunks::store_chunks_with_embeddings;
 use crate::db::PgPool;
 use crate::llm::{self, LlmClient};
@@ -16,7 +13,7 @@ const QUERY_LIMIT: usize = 5;
 
 pub async fn run(
     pool: &PgPool,
-    mut new_bookmark_rx: tokio::sync::watch::Receiver<()>,
+    new_bookmark_rx: tokio::sync::watch::Receiver<()>,
     client: &LlmClient,
     settings: &AiDaemonSettings,
 ) -> Result<()> {
@@ -26,32 +23,10 @@ pub async fn run(
         "Starting embeddings daemon"
     );
 
-    let mut interval = tokio::time::interval(DAEMON_IDLE_SLEEP);
-    loop {
-        loop {
-            match execute_step(pool, client, settings).await {
-                Ok(has_tasks) => {
-                    if !has_tasks {
-                        break;
-                    }
-                }
-                Err(error) => {
-                    error!(?error, "Failed to process embedding tasks");
-                    break;
-                }
-            }
-        }
-
-        tokio::select! {
-            _ = new_bookmark_rx.changed() => {
-                info!("Notification received, checking for embedding tasks...");
-                interval.reset();
-            }
-            _ = interval.tick() => {
-                debug!("{DAEMON_IDLE_SLEEP:?} passed, checking for embedding tasks...");
-            }
-        }
-    }
+    super::run_loop("embeddings", new_bookmark_rx, || {
+        execute_step(pool, client, settings)
+    })
+    .await
 }
 
 async fn execute_step(
@@ -85,18 +60,7 @@ async fn execute_step(
                 );
             }
             Err(error) => {
-                let attempts = candidate.attempts + 1;
-                let is_terminal = attempts >= AI_GENERATION_MAX_RETRIES;
-                let status = if is_terminal {
-                    AiGenerationStatus::Fail
-                } else {
-                    AiGenerationStatus::Pending
-                };
-                let next_attempt_at = if is_terminal {
-                    Utc::now()
-                } else {
-                    Utc::now() + ai_generation_backoff(attempts)
-                };
+                let (status, attempts, next_attempt_at) = ai_failure_state(candidate.attempts);
                 ai::mark_embedding_failure(
                     pool,
                     candidate.user_id,
@@ -107,22 +71,14 @@ async fn execute_step(
                     &format!("{error:#}"),
                 )
                 .await?;
-                if is_terminal {
-                    warn!(
-                        bookmark_id = %candidate.bookmark_id,
-                        ?error,
-                        attempts,
-                        "Embedding task failed permanently"
-                    );
-                } else {
-                    warn!(
-                        bookmark_id = %candidate.bookmark_id,
-                        ?error,
-                        attempts,
-                        next_attempt_at = %next_attempt_at,
-                        "Embedding task failed, scheduled retry"
-                    );
-                }
+                error!(
+                    bookmark_id = %candidate.bookmark_id,
+                    ?error,
+                    ?status,
+                    attempts,
+                    next_attempt_at = %next_attempt_at,
+                    "Embedding task failed"
+                );
             }
         }
     }
@@ -137,7 +93,7 @@ async fn process_bookmark_chunks(
     settings: &AiDaemonSettings,
 ) -> Result<usize> {
     if candidate.text_content.len() < 200 {
-        ai::mark_embedding_done_without_chunks(
+        ai::mark_embedding_success(
             pool,
             candidate.user_id,
             &candidate.bookmark_id,
@@ -155,7 +111,7 @@ async fn process_bookmark_chunks(
     .context("Failed to create embedding text chunks")?;
 
     if chunks.is_empty() {
-        ai::mark_embedding_done_without_chunks(
+        ai::mark_embedding_success(
             pool,
             candidate.user_id,
             &candidate.bookmark_id,

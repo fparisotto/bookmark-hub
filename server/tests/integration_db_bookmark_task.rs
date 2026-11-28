@@ -353,9 +353,6 @@ async fn test_search_pagination() -> anyhow::Result<()> {
         all_task_ids.push(task.task_id);
     }
 
-    // Sort task IDs for comparison (search orders by task_id ASC)
-    all_task_ids.sort();
-
     // First page with page_size = 3
     let page1_req = BookmarkTaskSearchRequest {
         page_size: Some(3),
@@ -380,6 +377,8 @@ async fn test_search_pagination() -> anyhow::Result<()> {
 
     // Verify no overlap between pages
     let page1_ids: Vec<Uuid> = page1.tasks.iter().map(|t| t.task_id).collect();
+    let newest: Vec<Uuid> = all_task_ids.iter().rev().take(3).copied().collect();
+    assert_eq!(page1_ids, newest, "First page should hold the newest tasks");
     let page2_ids: Vec<Uuid> = page2.tasks.iter().map(|t| t.task_id).collect();
     for id in &page1_ids {
         assert!(!page2_ids.contains(id), "Pages should not overlap");

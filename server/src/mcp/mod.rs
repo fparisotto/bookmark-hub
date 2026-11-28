@@ -4,14 +4,12 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::Router;
-use jsonwebtoken::{decode, DecodingKey, Validation};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::tower::StreamableHttpService as TowerStreamableHttpService;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
-use secrecy::ExposeSecret;
 use tracing::warn;
 
-use crate::endpoints::Claim;
+use crate::endpoints::decode_token;
 use crate::AppContext;
 
 mod server;
@@ -46,24 +44,22 @@ async fn mcp_bearer_auth(
         None => return Err(StatusCode::UNAUTHORIZED),
     };
 
-    let decoder = DecodingKey::from_secret(ctx.config.hmac_key.expose_secret().as_bytes())
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    match decode::<Claim>(bearer, &decoder, &Validation::default()) {
-        Ok(data) => {
+    match decode_token(&ctx.config, bearer) {
+        Ok(claims) => {
             let mut request = request;
-            request.extensions_mut().insert(data.claims);
+            request.extensions_mut().insert(claims);
             Ok(next.run(request).await)
         }
-        Err(err) => {
-            warn!(?err, "mcp bearer token rejected");
+        Err(_) => {
+            warn!("mcp bearer token rejected");
             Err(StatusCode::UNAUTHORIZED)
         }
     }
 }
 
 /// Build the `/mcp` router. Mount the rmcp `StreamableHttpService` behind
-/// the bearer-token middleware. Stateful session management is disabled
-/// (`NeverSessionManager`); each request is processed independently.
+/// the bearer-token middleware. `LocalSessionManager` keeps the MCP sessions
+/// in memory, so a restart drops them.
 ///
 /// `AppContext` is expected to already be installed as an `Extension` on
 /// the outer application (see `main.rs`); the auth middleware reads it from

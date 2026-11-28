@@ -41,7 +41,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;";
 
-const SCHEMAS: [(i32, &str); 9] = [
+const SCHEMAS: [(i32, &str); 10] = [
     (
         1,
         include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/schema/1_unified.sql")),
@@ -102,6 +102,13 @@ const SCHEMAS: [(i32, &str); 9] = [
             "/schema/9_unified_ai_pipeline.sql"
         )),
     ),
+    (
+        10,
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/schema/10_single_text_ai_status.sql"
+        )),
+    ),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,25 +163,18 @@ pub async fn run_migrations(pool: &PgPool) -> Result<()> {
     info!("Starting database migrations check");
     let mut migrations_applied = 0;
 
+    let schema_version = get_schema_version(pool).await?;
     for (version, statement) in SCHEMAS {
-        let schema_version: i32 = get_schema_version(pool).await?;
         if version > schema_version {
-            info!(
-                from_version = %schema_version,
-                to_version = %version,
-                "Applying migration"
-            );
+            info!(to_version = %version, "Applying migration");
             let start = std::time::Instant::now();
             pool.get().await?.batch_execute(statement).await?;
-            let elapsed = start.elapsed();
             info!(
                 version = %version,
-                elapsed = ?elapsed,
+                elapsed = ?start.elapsed(),
                 "Migration applied successfully"
             );
             migrations_applied += 1;
-        } else {
-            debug!(version = %version, "Migration already applied, skipping");
         }
     }
 
@@ -184,9 +184,7 @@ pub async fn run_migrations(pool: &PgPool) -> Result<()> {
         info!("Database schema is up to date");
     }
 
-    if get_schema_version(pool).await? >= 7 {
-        bookmark::ensure_canonical_url_support(pool).await?;
-    }
+    bookmark::ensure_canonical_url_support(pool).await?;
 
     Ok(())
 }
@@ -199,61 +197,36 @@ pub async fn reconcile_embedding_profile(
     let stored = get_embedding_profile(&client).await?;
     let chunk_count = bookmark_chunk_count(&client).await?;
 
-    match stored {
-        Some(current) if current == *target => {
-            info!(
-                provider = %target.provider,
-                model = %target.model,
-                dimensions = target.dimensions,
-                "Embedding profile matches current configuration"
-            );
-        }
-        Some(current) => {
+    // Stored vectors belong to the old profile, or to no recorded profile.
+    let stale_chunks = stored.as_ref() != Some(target) && (stored.is_some() || chunk_count > 0);
+    if stored.as_ref() == Some(target) {
+        info!(
+            provider = %target.provider,
+            model = %target.model,
+            dimensions = target.dimensions,
+            "Embedding profile matches current configuration"
+        );
+    } else {
+        if stale_chunks {
             warn!(
-                old_provider = %current.provider,
-                old_model = %current.model,
-                old_dimensions = current.dimensions,
+                old_profile = ?stored,
+                chunk_count,
                 new_provider = %target.provider,
                 new_model = %target.model,
                 new_dimensions = target.dimensions,
                 "Embedding profile changed, clearing chunk embeddings"
             );
             client.execute("TRUNCATE bookmark_chunk", &[]).await?;
-            upsert_embedding_profile(&client, target).await?;
-            drop(client);
-            ai::reset_embedding_generation_state(pool, EMBEDDING_PIPELINE_VERSION).await?;
-            let client = pool.get().await?;
-            ensure_embedding_index(&client, target.dimensions).await?;
-            return Ok(());
         }
-        None if chunk_count > 0 => {
-            warn!(
-                chunk_count,
-                provider = %target.provider,
-                model = %target.model,
-                dimensions = target.dimensions,
-                "Embedding profile metadata missing for existing chunks, clearing chunk embeddings"
-            );
-            client.execute("TRUNCATE bookmark_chunk", &[]).await?;
-            upsert_embedding_profile(&client, target).await?;
-            drop(client);
-            ai::reset_embedding_generation_state(pool, EMBEDDING_PIPELINE_VERSION).await?;
-            let client = pool.get().await?;
-            ensure_embedding_index(&client, target.dimensions).await?;
-            return Ok(());
-        }
-        None => {
-            info!(
-                provider = %target.provider,
-                model = %target.model,
-                dimensions = target.dimensions,
-                "Initializing embedding profile metadata"
-            );
-            upsert_embedding_profile(&client, target).await?;
-        }
+        upsert_embedding_profile(&client, target).await?;
+    }
+    // The reset takes its own connection, and the pool can hold only one.
+    drop(client);
+    if stale_chunks {
+        ai::reset_embedding_generation_state(pool, EMBEDDING_PIPELINE_VERSION).await?;
     }
 
-    ensure_embedding_index(&client, target.dimensions).await?;
+    ensure_embedding_index(&pool.get().await?, target.dimensions).await?;
     Ok(())
 }
 

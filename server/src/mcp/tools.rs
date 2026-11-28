@@ -75,7 +75,7 @@ pub struct ListTasksParams {
     /// Page size (default 25).
     #[serde(default)]
     pub page_size: Option<u8>,
-    /// Task id to start pagination after (ordered by task_id ascending).
+    /// Last task id of the previous page (tasks are ordered newest first).
     #[serde(default)]
     pub last_task_id: Option<String>,
 }

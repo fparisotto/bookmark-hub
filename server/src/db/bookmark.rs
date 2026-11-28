@@ -32,31 +32,6 @@ fn normalized_tag_option(tags: &[String]) -> Option<Vec<String>> {
     }
 }
 
-fn status_for_initial_tags(tags: Option<&[String]>) -> AiGenerationStatus {
-    match tags {
-        Some(tags) if !tags.is_empty() => AiGenerationStatus::Done,
-        _ => AiGenerationStatus::Pending,
-    }
-}
-
-fn status_for_initial_summary(summary: Option<&str>) -> AiGenerationStatus {
-    match summary {
-        Some(summary) if !summary.trim().is_empty() => AiGenerationStatus::Done,
-        _ => AiGenerationStatus::Pending,
-    }
-}
-
-fn status_for_initial_text_ai(
-    summary_status: AiGenerationStatus,
-    tag_status: AiGenerationStatus,
-) -> AiGenerationStatus {
-    if summary_status == AiGenerationStatus::Done && tag_status == AiGenerationStatus::Done {
-        AiGenerationStatus::Done
-    } else {
-        AiGenerationStatus::Pending
-    }
-}
-
 fn status_for_initial_embeddings(text_content: &str) -> AiGenerationStatus {
     if text_content.len() >= 200 {
         AiGenerationStatus::Pending
@@ -81,8 +56,13 @@ pub struct BookmarkGenerationCandidate {
     pub needs_tags: bool,
 }
 
+/// The bookmark columns that the API returns. `text_content` and
+/// `search_tokens` are large and stay in the database.
+const BOOKMARK_COLUMNS: &str =
+    "bookmark_id, user_id, url, domain, title, tags, summary, created_at, updated_at";
+
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
-struct RowBookmark {
+pub(crate) struct RowBookmark {
     bookmark_id: String,
     user_id: Uuid,
     url: String,
@@ -136,11 +116,13 @@ pub async fn get_tag_count_by_user(pool: &PgPool, user_id: Uuid) -> Result<Vec<(
 }
 
 pub async fn get_by_user(pool: &PgPool, user_id: Uuid) -> Result<Vec<Bookmark>> {
-    const SQL: &str = "SELECT * FROM bookmark b WHERE b.user_id = $1 ORDER BY b.created_at ASC;";
+    let sql = format!(
+        "SELECT {BOOKMARK_COLUMNS} FROM bookmark b WHERE b.user_id = $1 ORDER BY b.created_at ASC"
+    );
     debug!(user_id = %user_id, "Fetching all bookmarks");
     let client = pool.get().await?;
     let results = client
-        .query(SQL, &[&user_id])
+        .query(&sql, &[&user_id])
         .await?
         .iter()
         .map(|row| {
@@ -154,12 +136,14 @@ pub async fn get_by_user(pool: &PgPool, user_id: Uuid) -> Result<Vec<Bookmark>> 
 }
 
 pub async fn get_by_tag(pool: &PgPool, user_id: Uuid, tag: &str) -> Result<Vec<Bookmark>> {
-    const SQL: &str =
-        "SELECT * FROM bookmark b WHERE b.user_id = $1 AND b.tags @> $2 ORDER BY b.created_at ASC;";
+    let sql = format!(
+        "SELECT {BOOKMARK_COLUMNS} FROM bookmark b \
+         WHERE b.user_id = $1 AND b.tags @> $2 ORDER BY b.created_at ASC"
+    );
     debug!(user_id = %user_id, tag = %tag, "Fetching bookmarks with tag");
     let client = pool.get().await?;
     let results = client
-        .query(SQL, &[&user_id, &[&tag]])
+        .query(&sql, &[&user_id, &[&tag]])
         .await?
         .iter()
         .map(|row| {
@@ -182,7 +166,9 @@ pub async fn get_by_canonical_url_and_user_id(
     url: &str,
     user_id: Uuid,
 ) -> Result<Option<Bookmark>> {
-    const SQL: &str = "SELECT * FROM bookmark WHERE canonical_url = $1 AND user_id = $2;";
+    let sql = format!(
+        "SELECT {BOOKMARK_COLUMNS} FROM bookmark WHERE canonical_url = $1 AND user_id = $2"
+    );
     let canonical_url = canonicalize_url_str(url)?;
     debug!(
         url = %url,
@@ -192,7 +178,7 @@ pub async fn get_by_canonical_url_and_user_id(
     );
     let client = pool.get().await?;
     let result = client
-        .query_opt(SQL, &[&canonical_url, &user_id])
+        .query_opt(&sql, &[&canonical_url, &user_id])
         .await?
         .map(|row| {
             RowBookmark::try_from_row(&row)
@@ -218,11 +204,13 @@ pub async fn get_with_user_data(
     user_id: Uuid,
     bookmark_id: &str,
 ) -> Result<Option<Bookmark>> {
-    const SQL: &str = "SELECT * FROM bookmark b WHERE b.user_id = $1 AND b.bookmark_id = $2;";
+    let sql = format!(
+        "SELECT {BOOKMARK_COLUMNS} FROM bookmark b WHERE b.user_id = $1 AND b.bookmark_id = $2"
+    );
     debug!(bookmark_id = %bookmark_id, user_id = %user_id, "Fetching bookmark");
     let client = pool.get().await?;
     let result = client
-        .query_opt(SQL, &[&user_id, &bookmark_id])
+        .query_opt(&sql, &[&user_id, &bookmark_id])
         .await?
         .map(|row| {
             RowBookmark::try_from_row(&row)
@@ -255,22 +243,15 @@ pub async fn update_tags(
     let sql = format!(
         "UPDATE bookmark
          SET {update_tag_sql},
-             tag_status='done',
-             text_ai_status=CASE
-                 WHEN summary_status='done' THEN 'done'::task_status
-                 ELSE 'pending'::task_status
-             END,
-             text_ai_attempts=0,
-             text_ai_next_attempt_at=now(),
-             text_ai_fail_reason=NULL,
              updated_at=now()
          WHERE bookmark_id=$2 AND user_id=$3
-         RETURNING *;"
+         RETURNING {BOOKMARK_COLUMNS};"
     );
     let client = pool.get().await?;
     let row = client
-        .query_one(&sql, &[&tags, &bookmark_id, &user_id])
-        .await?;
+        .query_opt(&sql, &[&tags, &bookmark_id, &user_id])
+        .await?
+        .ok_or(Error::NotFound)?;
     let result = RowBookmark::try_from_row(&row)
         .map(Bookmark::from)
         .map_err(Error::from)?;
@@ -295,26 +276,30 @@ pub async fn save(pool: &PgPool, bookmark: &Bookmark, text_content: &str) -> Res
         .as_ref()
         .map(|summary| summary.trim().to_string())
         .filter(|summary| !summary.is_empty());
-    let summary_status = status_for_initial_summary(summary.as_deref());
-    let tag_status = status_for_initial_tags(normalized_tags.as_deref());
-    let text_ai_status = status_for_initial_text_ai(summary_status, tag_status);
+    let text_ai_status = if summary.is_some() && normalized_tags.is_some() {
+        AiGenerationStatus::Done
+    } else {
+        AiGenerationStatus::Pending
+    };
     let embedding_status = status_for_initial_embeddings(text_content);
 
-    const SQL: &str = r#"
+    let sql = format!(
+        r#"
     INSERT INTO bookmark
         (bookmark_id, user_id, url, canonical_url, domain, title, text_content, tags, summary,
-         summary_status, tag_status, text_ai_status, text_ai_attempts, text_ai_next_attempt_at,
+         text_ai_status, text_ai_attempts, text_ai_next_attempt_at,
          text_ai_fail_reason, text_ai_pipeline_version, embedding_status, embedding_attempts,
          embedding_next_attempt_at, embedding_fail_reason, embedding_pipeline_version, created_at, updated_at)
     VALUES
         ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-         $10, $11, $12, 0, now(), NULL, $13, $14, 0, now(), NULL, $15, now(), now())
-    RETURNING *;"#;
+         $10, 0, now(), NULL, $11, $12, 0, now(), NULL, $13, now(), now())
+    RETURNING {BOOKMARK_COLUMNS};"#
+    );
 
     let client = pool.get().await?;
     let row = client
         .query_one(
-            SQL,
+            &sql,
             &[
                 &bookmark.bookmark_id,
                 &bookmark.user_id,
@@ -325,8 +310,6 @@ pub async fn save(pool: &PgPool, bookmark: &Bookmark, text_content: &str) -> Res
                 &text_content,
                 &normalized_tags,
                 &summary,
-                &summary_status,
-                &tag_status,
                 &text_ai_status,
                 &TEXT_AI_PIPELINE_VERSION,
                 &embedding_status,
@@ -442,49 +425,6 @@ pub async fn ensure_canonical_url_support(pool: &PgPool) -> Result<()> {
     .await?;
     tx.commit().await?;
     Ok(())
-}
-
-pub async fn update_summary(
-    pool: &PgPool,
-    user_id: Uuid,
-    bookmark_id: &str,
-    summary: &str,
-) -> Result<Bookmark> {
-    let summary = summary.trim();
-    let summary = if summary.is_empty() {
-        None
-    } else {
-        Some(summary)
-    };
-    let client = pool.get().await?;
-    let row = client
-        .query_one(
-            "UPDATE bookmark
-             SET summary = $1,
-                 summary_status='done',
-                 text_ai_status=CASE
-                     WHEN tag_status='done' THEN 'done'::task_status
-                     ELSE 'pending'::task_status
-                 END,
-                 text_ai_attempts=0,
-                 text_ai_next_attempt_at=now(),
-                 text_ai_fail_reason=NULL,
-                 updated_at=now()
-             WHERE bookmark_id=$2 AND user_id=$3
-             RETURNING *;",
-            &[&summary, &bookmark_id, &user_id],
-        )
-        .await?;
-    let result = RowBookmark::try_from_row(&row)
-        .map(Bookmark::from)
-        .map_err(Error::from)?;
-    info!(
-        bookmark_id = %bookmark_id,
-        user_id = %user_id,
-        summary_length = %result.summary.as_ref().map(|s| s.len()).unwrap_or(0),
-        "Updated summary for bookmark"
-    );
-    Ok(result)
 }
 
 pub async fn get_text_content(

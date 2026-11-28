@@ -11,23 +11,18 @@ use shared::TagOperation;
 async fn get_processing_state(
     db: &TestDatabase,
     bookmark_id: &str,
-) -> anyhow::Result<(AiGenerationStatus, i16, Option<String>, AiGenerationStatus)> {
+) -> anyhow::Result<(i16, Option<String>)> {
     let client = db.pool.get().await?;
     let row = client
         .query_one(
-            "SELECT summary_status, text_ai_attempts, text_ai_fail_reason, tag_status
+            "SELECT text_ai_attempts, text_ai_fail_reason
              FROM bookmark
              WHERE bookmark_id = $1",
             &[&bookmark_id],
         )
         .await?;
 
-    Ok((
-        row.get("summary_status"),
-        row.get("text_ai_attempts"),
-        row.get("text_ai_fail_reason"),
-        row.get("tag_status"),
-    ))
+    Ok((row.get("text_ai_attempts"), row.get("text_ai_fail_reason")))
 }
 
 #[tokio::test]
@@ -328,9 +323,8 @@ async fn test_update_tags_set() -> anyhow::Result<()> {
         Some(vec!["rust".to_string(), "programming".to_string()])
     );
 
-    let (_, text_ai_attempts, text_ai_fail_reason, tag_status) =
+    let (text_ai_attempts, text_ai_fail_reason) =
         get_processing_state(&db, &saved.bookmark_id).await?;
-    assert_eq!(tag_status, AiGenerationStatus::Done);
     assert_eq!(text_ai_attempts, 0);
     assert!(text_ai_fail_reason.is_none());
 
@@ -377,43 +371,6 @@ async fn test_update_tags_append() -> anyhow::Result<()> {
     let mut retrieved_tags = retrieved.unwrap().tags.unwrap();
     retrieved_tags.sort();
     assert_eq!(retrieved_tags, expected_tags);
-
-    Ok(())
-}
-
-#[tokio::test]
-async fn test_update_summary() -> anyhow::Result<()> {
-    let db = TestDatabase::new().await?;
-    let user_id = create_test_user(&db).await?;
-
-    let bookmark = create_test_bookmark(
-        user_id,
-        "https://example.com/summary",
-        "Summary Article",
-        "example.com",
-        None,
-    );
-    let saved = bookmark::save(&db.pool, &bookmark, "content").await?;
-
-    // Update summary
-    let summary_text = "This is a summary of the article content.";
-    let updated =
-        bookmark::update_summary(&db.pool, user_id, &saved.bookmark_id, summary_text).await?;
-
-    assert_eq!(updated.summary, Some(summary_text.to_string()));
-    assert!(updated.updated_at.is_some());
-    assert!(updated.updated_at > saved.updated_at);
-
-    // Verify in database
-    let retrieved = bookmark::get_with_user_data(&db.pool, user_id, &saved.bookmark_id).await?;
-    assert!(retrieved.is_some());
-    assert_eq!(retrieved.unwrap().summary, Some(summary_text.to_string()));
-
-    let (summary_status, text_ai_attempts, text_ai_fail_reason, _) =
-        get_processing_state(&db, &saved.bookmark_id).await?;
-    assert_eq!(summary_status, AiGenerationStatus::Done);
-    assert_eq!(text_ai_attempts, 0);
-    assert!(text_ai_fail_reason.is_none());
 
     Ok(())
 }

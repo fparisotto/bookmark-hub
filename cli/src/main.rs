@@ -1,6 +1,7 @@
 use std::collections::HashSet;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, OpenOptions, Permissions};
 use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::PathBuf;
 
 use anyhow::{anyhow, bail, Context};
@@ -45,7 +46,12 @@ pub struct LoginArgs {
     #[arg(long, help = "Username")]
     pub username: String,
 
-    #[arg(long, help = "Login password")]
+    #[arg(
+        long,
+        env = "BOOKMARK_HUB_PASSWORD",
+        hide_env_values = true,
+        help = "Login password"
+    )]
     pub password: String,
 }
 
@@ -117,7 +123,14 @@ async fn handle_login(args: LoginArgs) -> anyhow::Result<()> {
         response: auth_response,
     };
     let json = serde_json::to_string_pretty(&stored)?;
-    fs::write(&config_file, json)?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&config_file)?;
+    file.set_permissions(Permissions::from_mode(0o600))?;
+    file.write_all(json.as_bytes())?;
     tracing::info!("Token saved at {}", config_file.display());
     Ok(())
 }
