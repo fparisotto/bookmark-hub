@@ -75,6 +75,7 @@ fn ok_value(result: ToolResult) -> Result<CallToolResult, McpError> {
         Ok(value) => ok_json(&value),
         Err(ToolError::InvalidParams(message)) => Err(McpError::invalid_params(message, None)),
         Err(ToolError::NotFound(message)) => Err(McpError::resource_not_found(message, None)),
+        Err(ToolError::Upstream(message)) => Err(McpError::internal_error(message, None)),
         Err(ToolError::App(error)) => Err(map_err(error)),
     }
 }

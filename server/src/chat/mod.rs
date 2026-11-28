@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::db::{self, PgPool};
 use crate::llm::LlmClient;
-use crate::tools::{self, ToolCtx};
+use crate::tools::{self, HarnessTool, ToolCtx};
 use crate::AppContext;
 
 pub mod harness;
@@ -28,7 +28,7 @@ const TURN_TIME_LIMIT: Duration = Duration::from_secs(5 * 60);
 const CONTEXT_BUDGET_CHARS: usize = 400_000;
 const TITLE_MAX_CHARS: usize = 80;
 
-const SYSTEM_PROMPT: &str = "\
+const BASE_PROMPT: &str = "\
 You are the assistant of a personal bookmark library. You answer from the bookmarks that the \
 user saved.
 
@@ -53,8 +53,31 @@ pub fn title_for(text: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
-fn tool_definitions() -> Result<Vec<Arc<ToolDefinition>>> {
-    tools::harness_tools()
+/// The system prompt for the tools of the harness. The part about the web
+/// names only the web tools that exist.
+fn system_prompt(tools: &[HarnessTool]) -> String {
+    let has = |name: &str| tools.iter().any(|tool| tool.name == name);
+    let mut prompt = BASE_PROMPT.to_string();
+    if has("web_search") {
+        prompt.push_str(
+            "\n- Use `web_search` when the bookmarks do not have the answer, or when the user \
+             asks for current information.",
+        );
+    }
+    if has("web_fetch") {
+        prompt.push_str("\n- Use `web_fetch` to read a web page when you have its URL.");
+    }
+    if has("web_search") || has("web_fetch") {
+        prompt.push_str(
+            "\n- Name each web source with its URL as a Markdown link. Say which parts of the \
+             answer come from the web and which come from the bookmarks.",
+        );
+    }
+    prompt
+}
+
+fn tool_definitions(tools: Vec<HarnessTool>) -> Result<Vec<Arc<ToolDefinition>>> {
+    tools
         .into_iter()
         .map(|tool| {
             let name = ToolName::new(tool.name).map_err(|e| anyhow!("{e}"))?;
@@ -102,9 +125,11 @@ async fn session_turn(app: &AppContext, user_id: Uuid, session_id: Uuid) -> Resu
         .as_ref()
         .context("the LLM provider is not configured")?;
     let rows = db::chat::list_messages(&app.pool, session_id, 0).await?;
-    let tools = tool_definitions()?;
+    let tools = tools::harness_tools(&app.web);
+    let preamble = system_prompt(&tools);
+    let tools = tool_definitions(tools)?;
     let harness = Harness {
-        preamble: SYSTEM_PROMPT,
+        preamble: &preamble,
         tools: &tools,
         max_steps: app.config.chat_max_steps,
         context_budget_chars: CONTEXT_BUDGET_CHARS,
@@ -153,7 +178,10 @@ pub fn spawn_session_turn(app: AppContext, user_id: Uuid, session_id: Uuid) {
 
 #[cfg(test)]
 mod tests {
+    use rig::test_utils::{MockCompletionModel, MockTurn};
+
     use super::*;
+    use crate::tools::WebTools;
 
     #[test]
     fn title_is_one_short_line() {
@@ -164,15 +192,78 @@ mod tests {
         assert!(title.ends_with("word…"));
     }
 
-    #[test]
-    fn the_system_prompt_names_only_tools_of_the_harness() {
-        let definitions = tool_definitions().unwrap();
-        let names: Vec<_> = definitions.iter().map(|tool| tool.name.as_str()).collect();
-        for word in SYSTEM_PROMPT.split('`').skip(1).step_by(2) {
-            if !word.contains('/') && !word.contains('[') {
-                assert!(names.contains(&word), "the prompt names `{word}`");
+    fn web(search: bool, fetch: bool) -> WebTools {
+        let url = |enabled: bool| enabled.then(|| "http://service.test".parse().unwrap());
+        WebTools::new(url(search), url(fetch), None).unwrap()
+    }
+
+    /// The names in backticks that the prompt gives, without paths and
+    /// link examples.
+    fn names_in(prompt: &str) -> Vec<&str> {
+        prompt
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter(|word| !word.contains('/'))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn the_model_request_has_only_the_enabled_tools() {
+        const BASE: [&str; 5] = [
+            "search_bookmarks",
+            "semantic_search",
+            "get_bookmark",
+            "read_bookmark",
+            "list_tags",
+        ];
+        struct NoTools;
+        impl ToolExecutor for NoTools {
+            async fn call(&self, _name: &str, _arguments: Value) -> String {
+                unreachable!("the scripted model calls no tool")
             }
         }
-        assert!(names.contains(&"read_bookmark"));
+        struct NoSink;
+        impl MessageSink for NoSink {
+            async fn store(&mut self, _message: &Message) -> Result<()> {
+                Ok(())
+            }
+        }
+
+        for (search, fetch) in [(false, false), (true, false), (false, true), (true, true)] {
+            let tools = tools::harness_tools(&web(search, fetch));
+            let preamble = system_prompt(&tools);
+            let definitions = tool_definitions(tools).unwrap();
+            let harness = Harness {
+                preamble: &preamble,
+                tools: &definitions,
+                max_steps: 2,
+                context_budget_chars: usize::MAX,
+            };
+            let model = MockCompletionModel::from_turns([MockTurn::text("Answer.")]);
+            harness
+                .run_turn(&model, &NoTools, &mut NoSink, vec![Message::user("q")])
+                .await
+                .unwrap();
+
+            let request = &model.requests()[0];
+            let sent: Vec<_> = request
+                .tools
+                .iter()
+                .map(|tool| tool.name.as_str())
+                .collect();
+            let mut expected = BASE.to_vec();
+            expected.extend(search.then_some("web_search"));
+            expected.extend(fetch.then_some("web_fetch"));
+            assert_eq!(sent, expected, "search {search}, fetch {fetch}");
+
+            let prompt = request.system_instructions().unwrap();
+            for name in names_in(prompt) {
+                assert!(sent.contains(&name), "the prompt names `{name}`: {prompt}");
+            }
+            assert_eq!(prompt.contains("`web_search`"), search);
+            assert_eq!(prompt.contains("`web_fetch`"), fetch);
+            assert_eq!(prompt.contains("web"), search || fetch, "{prompt}");
+        }
     }
 }

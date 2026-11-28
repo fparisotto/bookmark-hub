@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 
 use super::history;
 use crate::db::chat::StoredMessage;
+use crate::tools::{harness_tools, WebTools};
 
 const DEEPSEEK: &str = "deepseek/deepseek-v4.1-flash";
 
@@ -29,10 +30,14 @@ fn reply(message: Value, finish_reason: &str) -> String {
 /// response with the messages of the request body. The wire sends tool
 /// calls as text when the request declares no tools.
 async fn call(model: &str, reply: String, history: Vec<Message>) -> (CompletionResponse, Value) {
+    let no_web = WebTools::new(None, None, None).unwrap();
     let http = RecordingHttpClient::new(reply);
     let wire = OpenAIConfig::with_key(&OPENROUTER, "key").chat(model);
     let response = Model::new(wire, http.clone())
-        .call(CompletionRequest::from(history).tools(super::tool_definitions().unwrap()))
+        .call(
+            CompletionRequest::from(history)
+                .tools(super::tool_definitions(harness_tools(&no_web)).unwrap()),
+        )
         .await
         .expect("the scripted reply decodes");
     let requests = http.requests();

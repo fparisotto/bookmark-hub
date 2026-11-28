@@ -172,7 +172,13 @@ async fn setup_app(
         )),
         tx_new_task: tx,
         llm_client,
+        web: Arc::new(server::tools::WebTools::from_config(config)?),
     };
+    info!(
+        web_search = app_state.web.search_enabled(),
+        web_fetch = app_state.web.fetch_enabled(),
+        "Web tools of the chat"
+    );
 
     // The SPA routes by URL path, so a path that is not a file gets the app
     // shell.

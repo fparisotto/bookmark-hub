@@ -22,7 +22,7 @@ Rust workspace (`server`, `cli`, `spa`, `shared`). Nix flake provides the toolch
 - Auth is the same `Bearer <jwt>` used by the REST API (decoded with `AppContext.config.hmac_key`); the resulting `Claim` and `AppContext` are read from request extensions in each tool handler via `auth_ctx`.
 - Tools (see `server/src/mcp/server.rs`): `list_bookmarks`, `get_bookmark`, `create_bookmark`, `delete_bookmark`, `list_tags`, `get_bookmarks_by_tag`, `set_tags`, `append_tags`, `search_bookmarks`, `semantic_search`, `read_bookmark`, `list_tasks`.
 - `semantic_search` requires an LLM provider; the others work without AI configured.
-- The tool functions and their `JsonSchema` params live in `server/src/tools/`; the MCP handlers are thin wrappers. `tools::harness_tools` lists the read-only subset for the chat harness.
+- The tool functions and their `JsonSchema` params live in `server/src/tools/`; the MCP handlers are thin wrappers. `tools::harness_tools` lists the read-only subset for the chat harness, plus `web_search` (`SEARXNG_URL`) and `web_fetch` (`CRAWL4AI_URL`) when their service URL is set. The web tools (`server/src/tools/web.rs`) are not in MCP. A tool that is not enabled is in no model request and in no system prompt; never register a tool that answers "not enabled".
 - `Claim` was made `Clone` so it can be stashed in request extensions by the auth middleware.
 - Session management is `LocalSessionManager`: MCP sessions live in memory and a restart drops them.
 

@@ -42,7 +42,7 @@ async fn capabilities(
 ) -> Json<ChatCapabilities> {
     let enabled = app_context.llm_client.is_some();
     let tools = if enabled {
-        tools::harness_tools()
+        tools::harness_tools(&app_context.web)
             .into_iter()
             .map(|tool| tool.name.to_string())
             .collect()

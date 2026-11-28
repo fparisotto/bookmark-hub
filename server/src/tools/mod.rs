@@ -12,8 +12,10 @@ use crate::AppContext;
 
 pub mod bookmark;
 pub mod params;
+pub mod web;
 
 pub use bookmark::*;
+pub use web::WebTools;
 
 pub struct ToolCtx<'a> {
     pub app: &'a AppContext,
@@ -26,6 +28,9 @@ pub enum ToolError {
     InvalidParams(String),
     #[error("{0}")]
     NotFound(String),
+    /// A service that a tool calls failed. The text is for the model.
+    #[error("{0}")]
+    Upstream(String),
     #[error(transparent)]
     App(#[from] AppError),
 }
@@ -51,8 +56,8 @@ const MAX_RESULT_CHARS: usize = 8_000;
 /// Chunks have up to `AI_EMBED_CHUNK_SIZE` tokens each, so a useful
 /// `semantic_search` result needs more room than the other results.
 const SEMANTIC_MAX_RESULT_CHARS: usize = 24_000;
-/// `read_bookmark` limits its own text. This limit only leaves room for the
-/// JSON escapes.
+/// `read_bookmark` and `web_fetch` limit their own text. This limit only
+/// leaves room for the JSON escapes.
 const READ_MAX_RESULT_CHARS: usize = 3 * READ_MAX_CHARS;
 
 fn schema<P: JsonSchema>() -> Value {
@@ -63,9 +68,11 @@ fn no_parameters() -> Value {
     serde_json::json!({ "type": "object", "properties": {} })
 }
 
-/// The read-only tools of the chat harness.
-pub fn harness_tools() -> Vec<HarnessTool> {
-    vec![
+/// The read-only tools of the chat harness. A web tool is in the list only
+/// when `web` has its service, so a tool that is not enabled does not exist
+/// for the model.
+pub fn harness_tools(web: &WebTools) -> Vec<HarnessTool> {
+    let mut tools = vec![
         HarnessTool {
             name: "search_bookmarks",
             description: SEARCH_BOOKMARKS_DESCRIPTION,
@@ -91,7 +98,22 @@ pub fn harness_tools() -> Vec<HarnessTool> {
             description: LIST_TAGS_DESCRIPTION,
             parameters: no_parameters(),
         },
-    ]
+    ];
+    if web.search_enabled() {
+        tools.push(HarnessTool {
+            name: "web_search",
+            description: web::WEB_SEARCH_DESCRIPTION,
+            parameters: schema::<params::WebSearchParams>(),
+        });
+    }
+    if web.fetch_enabled() {
+        tools.push(HarnessTool {
+            name: "web_fetch",
+            description: web::WEB_FETCH_DESCRIPTION,
+            parameters: schema::<params::WebFetchParams>(),
+        });
+    }
+    tools
 }
 
 fn decode<P: DeserializeOwned>(arguments: Value) -> Result<P, ToolError> {
@@ -143,6 +165,16 @@ async fn run_harness_tool(
             list_tags(ctx).await?,
             MAX_RESULT_CHARS,
             "Use search_bookmarks with a tag filter to check one tag.",
+        ),
+        "web_search" if ctx.app.web.search_enabled() => (
+            ctx.app.web.search(decode(arguments)?).await?,
+            MAX_RESULT_CHARS,
+            "Use a query with more exact words.",
+        ),
+        "web_fetch" if ctx.app.web.fetch_enabled() => (
+            ctx.app.web.fetch(decode(arguments)?).await?,
+            READ_MAX_RESULT_CHARS,
+            "",
         ),
         other => return Err(ToolError::InvalidParams(format!("unknown tool '{other}'"))),
     };
@@ -227,7 +259,7 @@ mod tests {
 
     #[test]
     fn harness_tools_are_read_only_and_have_object_schemas() {
-        let tools = harness_tools();
+        let tools = harness_tools(&WebTools::new(None, None, None).unwrap());
         let names: Vec<_> = tools.iter().map(|tool| tool.name).collect();
         assert_eq!(
             names,

@@ -170,19 +170,13 @@ pub async fn list_tasks(ctx: &ToolCtx<'_>, p: ListTasksParams) -> ToolResult {
 
 /// Cuts the window `[offset, offset + max_chars)` out of `text`, counted in
 /// characters.
-fn text_window(
-    bookmark_id: &str,
-    text: &str,
-    offset: Option<usize>,
-    max_chars: Option<usize>,
-) -> Value {
+pub(super) fn text_window(text: &str, offset: Option<usize>, max_chars: Option<usize>) -> Value {
     let offset = offset.unwrap_or(0);
     let max_chars = max_chars.unwrap_or(READ_MAX_CHARS).clamp(1, READ_MAX_CHARS);
     let total_chars = text.chars().count();
     let window: String = text.chars().skip(offset).take(max_chars).collect();
     let end = offset.saturating_add(max_chars);
     json!({
-        "bookmark_id": bookmark_id,
         "offset": offset,
         "total_chars": total_chars,
         "next_offset": (end < total_chars).then_some(end),
@@ -194,7 +188,9 @@ pub async fn read_bookmark(ctx: &ToolCtx<'_>, p: ReadBookmarkParams) -> ToolResu
     let text = bookmark::get_text_content(&ctx.app.pool, ctx.user_id, &p.bookmark_id)
         .await?
         .ok_or_else(not_found)?;
-    Ok(text_window(&p.bookmark_id, &text, p.offset, p.max_chars))
+    let mut window = text_window(&text, p.offset, p.max_chars);
+    window["bookmark_id"] = Value::String(p.bookmark_id);
+    Ok(window)
 }
 
 pub async fn semantic_search(ctx: &ToolCtx<'_>, p: SemanticSearchParams) -> ToolResult {
@@ -302,16 +298,16 @@ mod tests {
     fn text_window_pages_through_the_text() {
         let text = "aé😀".repeat(4);
 
-        let first = text_window("b", &text, None, Some(5));
+        let first = text_window(&text, None, Some(5));
         assert_eq!(first["text"], "aé😀aé");
         assert_eq!(first["total_chars"], 12);
         assert_eq!(first["next_offset"], 5);
 
-        let last = text_window("b", &text, Some(10), Some(5));
+        let last = text_window(&text, Some(10), Some(5));
         assert_eq!(last["text"], "é😀");
         assert_eq!(last["next_offset"], Value::Null);
 
-        let past_end = text_window("b", &text, Some(50), None);
+        let past_end = text_window(&text, Some(50), None);
         assert_eq!(past_end["text"], "");
         assert_eq!(past_end["next_offset"], Value::Null);
     }
@@ -319,7 +315,7 @@ mod tests {
     #[test]
     fn text_window_caps_max_chars() {
         let text = "x".repeat(READ_MAX_CHARS + 10);
-        let window = text_window("b", &text, None, Some(usize::MAX));
+        let window = text_window(&text, None, Some(usize::MAX));
         assert_eq!(window["text"].as_str().unwrap().len(), READ_MAX_CHARS);
         assert_eq!(window["next_offset"], READ_MAX_CHARS);
     }

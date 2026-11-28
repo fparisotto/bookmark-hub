@@ -178,6 +178,9 @@ Embeddings use `AI_EMBED_CHUNK_SIZE=2000` and `AI_EMBED_CHUNK_OVERLAP=200` by de
 | `LLM_TEXT_MODEL` | _(none, disables AI)_ | Model for text tasks |
 | `LLM_CHAT_MODEL` | _(falls back to LLM_TEXT_MODEL)_ | Model of the chat. It must accept tool calls |
 | `CHAT_MAX_STEPS` | `12` | Maximum number of model calls in one chat turn |
+| `SEARXNG_URL` | _(unset)_ | Base URL of a [SearXNG](https://github.com/searxng/searxng) instance with the `json` format enabled. It gives the chat the `web_search` tool |
+| `CRAWL4AI_URL` | _(unset)_ | Base URL of a [Crawl4AI](https://github.com/unclecode/crawl4ai) server (checked with 0.9.6). It gives the chat the `web_fetch` tool |
+| `CRAWL4AI_API_TOKEN` | _(none)_ | Bearer token for Crawl4AI |
 | `LLM_EMBEDDING_PROVIDER` | _(falls back to LLM_PROVIDER)_ | Embedding provider |
 | `LLM_EMBEDDING_MODEL` | _(falls back to LLM_TEXT_MODEL)_ | Model for embeddings |
 | `LLM_EMBEDDING_DIMENSION` | _(auto-detected)_ | Optional embedding vector dimension override |
@@ -230,10 +233,14 @@ $ hurl --verbose --test test.hurl
 - **Frontend**: Yew WebAssembly application for modern web experience  
 - **Database**: PostgreSQL for reliable data storage with vector embeddings
 - **AI Integration**: Multi-provider LLM support via [rig-core](https://github.com/0xPlaygrounds/rig) (Ollama, OpenAI, Anthropic, Gemini, OpenRouter)
-- **Chat Harness**: A tool-calling loop on the server. The chat model gets the read-only tools `search_bookmarks`, `semantic_search`, `get_bookmark`, `read_bookmark` and `list_tags`. Each message is stored, and the client polls for new messages
+- **Chat Harness**: A tool-calling loop on the server. The chat model gets the read-only tools `search_bookmarks`, `semantic_search`, `get_bookmark`, `read_bookmark` and `list_tags`. Each message is stored, and the client polls for new messages. `web_search` and `web_fetch` exist only when `SEARXNG_URL` and `CRAWL4AI_URL` are set; the two are independent
 - **Embeddings**: A background daemon splits each bookmark into chunks and stores their vectors in pgvector; `semantic_search` reads them
 - **Content Processing**: dom_smoothie for web page content extraction
 - **Browser Automation**: Browserless Chrome for reliable web page rendering and content extraction
+
+### Chat and untrusted text
+
+The chat model reads bookmark text and, with the web tools, web pages. Both are untrusted input: a page can hold text that tells the model what to do (prompt injection). The chat tools only read, so a page cannot change or delete bookmarks. With `web_fetch` enabled, a page can still make the model request a URL that carries bookmark text to another server. The controls are: the web tools are off unless you set their URLs, the system prompt marks tool output as data, and the chat page shows each tool call with its arguments. `web_fetch` sends the URL to Crawl4AI and never requests it from the bookmark-hub server; keep the SSRF protection of Crawl4AI on (`CRAWL4AI_ALLOW_INTERNAL_URLS` unset).
 
 ## Model Context Protocol (MCP)
 

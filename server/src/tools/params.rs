@@ -92,6 +92,27 @@ pub struct ReadBookmarkParams {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct WebSearchParams {
+    /// Search query for the public web.
+    pub query: String,
+    /// Max number of results (default 8, maximum 20).
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct WebFetchParams {
+    /// Address of the page. It must start with http:// or https://.
+    pub url: String,
+    /// Position of the first character to return (default 0).
+    #[serde(default)]
+    pub offset: Option<usize>,
+    /// Number of characters to return (default and maximum 8000).
+    #[serde(default)]
+    pub max_chars: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct SemanticSearchParams {
     /// Topic or question to search for, in natural language.
     pub query: String,

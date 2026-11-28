@@ -33,6 +33,7 @@ pub struct AppContext {
     pub auth_rate_limiter: Arc<auth_rate_limit::AuthRateLimiter>,
     pub tx_new_task: tokio::sync::watch::Sender<()>,
     pub llm_client: Option<llm::LlmClient>,
+    pub web: Arc<tools::WebTools>,
 }
 
 #[derive(Parser, Clone, Debug)]
@@ -74,6 +75,18 @@ pub struct Config {
 
     #[arg(long, env = "APP_DATA_DIR")]
     pub data_dir: PathBuf,
+
+    /// SearXNG base URL. It enables the `web_search` tool of the chat.
+    #[arg(long, env = "SEARXNG_URL")]
+    pub searxng_url: Option<Url>,
+
+    /// Crawl4AI base URL. It enables the `web_fetch` tool of the chat.
+    #[arg(long, env = "CRAWL4AI_URL")]
+    pub crawl4ai_url: Option<Url>,
+
+    /// Bearer token for Crawl4AI.
+    #[arg(long, env = "CRAWL4AI_API_TOKEN")]
+    pub crawl4ai_api_token: Option<SecretString>,
 
     /// Maximum number of model calls in one chat turn.
     #[arg(long, env = "CHAT_MAX_STEPS", default_value = "12", value_parser = clap::value_parser!(u32).range(1..))]
