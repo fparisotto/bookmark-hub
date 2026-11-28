@@ -93,49 +93,60 @@ pub async fn search(
     Ok(SearchResponse { items, tags, total })
 }
 
+struct Filters<'a> {
+    clause: String,
+    params: Vec<&'a (dyn ToSql + Sync)>,
+    /// Position of the full-text query parameter, when the request has one.
+    query_idx: Option<usize>,
+}
+
+fn build_filters<'a>(user_id: &'a Uuid, request: &'a SearchRequest) -> Filters<'a> {
+    let mut params: Vec<&(dyn ToSql + Sync)> = vec![user_id];
+    let mut filters = vec![format!("b.user_id = ${}", params.len())];
+
+    let query_idx = request.query.as_ref().map(|query| {
+        params.push(query);
+        params.len()
+    });
+    if let Some(idx) = query_idx {
+        filters.push(format!(
+            "b.search_tokens @@ websearch_to_tsquery('english', ${idx})"
+        ));
+    }
+
+    match &request.tags_filter {
+        Some(TagFilter::And(tags)) => {
+            params.push(tags);
+            filters.push(format!("b.tags @> ${}", params.len()));
+        }
+        Some(TagFilter::Or(tags)) => {
+            params.push(tags);
+            filters.push(format!("b.tags && ${}", params.len()));
+        }
+        Some(TagFilter::Untagged) => {
+            filters
+                .push("(b.tags IS NULL OR coalesce(array_length(b.tags, 1), 0) = 0)".to_string());
+        }
+        Some(TagFilter::Any) | None => {}
+    }
+
+    Filters {
+        clause: format!("WHERE {}", filters.join(" AND ")),
+        params,
+        query_idx,
+    }
+}
+
 async fn run_total(
     client: &impl GenericClient,
     user_id: Uuid,
     request: &SearchRequest,
 ) -> Result<u64> {
-    let mut filters: Vec<String> = vec![];
-    let mut params: Vec<&(dyn ToSql + Sync)> = vec![];
-
-    params.push(&user_id);
-    filters.push(format!("b.user_id = ${}", params.len()));
-
-    if let Some(query) = &request.query {
-        params.push(query);
-        filters.push(format!(
-            "b.search_tokens @@ websearch_to_tsquery('english', ${})",
-            params.len()
-        ));
-    }
-
-    if let Some(tag_filter) = &request.tags_filter {
-        match tag_filter {
-            TagFilter::And(tags) => {
-                params.push(tags);
-                filters.push(format!("b.tags @> ${}", params.len()));
-            }
-            TagFilter::Or(tags) => {
-                params.push(tags);
-                filters.push(format!("b.tags && ${}", params.len()));
-            }
-            TagFilter::Untagged => {
-                filters.push(
-                    "(b.tags IS NULL OR coalesce(array_length(b.tags, 1), 0) = 0)".to_string(),
-                );
-            }
-            TagFilter::Any => { /* No filter */ }
-        }
-    }
-
-    let filter_clause = format!("WHERE {}", filters.join(" AND "));
-    let sql = format!("SELECT COUNT(1) FROM bookmark b {filter_clause}");
+    let filters = build_filters(&user_id, request);
+    let sql = format!("SELECT COUNT(1) FROM bookmark b {}", filters.clause);
 
     debug!(?sql, "Total query");
-    let row = client.query_one(&sql, &params).await?;
+    let row = client.query_one(&sql, &filters.params).await?;
     let total: i64 = row.try_get(0)?;
     Ok(total as u64)
 }
@@ -145,49 +156,17 @@ async fn run_aggregation(
     user_id: Uuid,
     request: &SearchRequest,
 ) -> Result<Vec<TagCount>> {
-    let mut filters: Vec<String> = vec![];
-    let mut params: Vec<&(dyn ToSql + Sync)> = vec![];
-
-    params.push(&user_id);
-    filters.push(format!("b.user_id = ${}", params.len()));
-
-    if let Some(query) = &request.query {
-        params.push(query);
-        filters.push(format!(
-            "b.search_tokens @@ websearch_to_tsquery('english', ${})",
-            params.len()
-        ));
-    }
-
-    if let Some(tag_filter) = &request.tags_filter {
-        match tag_filter {
-            TagFilter::And(tags) => {
-                params.push(tags);
-                filters.push(format!("b.tags @> ${}", params.len()));
-            }
-            TagFilter::Or(tags) => {
-                params.push(tags);
-                filters.push(format!("b.tags && ${}", params.len()));
-            }
-            TagFilter::Untagged => {
-                filters.push(
-                    "(b.tags IS NULL OR coalesce(array_length(b.tags, 1), 0) = 0)".to_string(),
-                );
-            }
-            TagFilter::Any => { /* No filter */ }
-        }
-    }
-
-    let filter_clause = format!("WHERE {}", filters.join(" AND "));
+    let filters = build_filters(&user_id, request);
     let sql = format!(
-        "WITH tags AS (SELECT unnest(b.tags) AS tag FROM bookmark b {filter_clause}) \
+        "WITH tags AS (SELECT unnest(b.tags) AS tag FROM bookmark b {}) \
          SELECT tag, count(1) AS count FROM tags t GROUP BY tag",
+        filters.clause
     );
 
     debug!(?sql, "Aggregation query");
 
     client
-        .query(&sql, &params)
+        .query(&sql, &filters.params)
         .await?
         .iter()
         .map(|row| {
@@ -203,72 +182,36 @@ async fn run_search(
     user_id: Uuid,
     request: &SearchRequest,
 ) -> Result<Vec<SearchResultItem>> {
-    let mut params: Vec<&(dyn ToSql + Sync)> = vec![];
-    let mut filters: Vec<String> = vec![];
-    let mut order_by_clause = "ORDER BY b.created_at DESC".to_string();
-
-    let select_clause;
-    let query_param_idx: Option<usize>;
-    // Necessary because we need a stable memory location for the param borrow
-    let none_query_param = None::<String>;
-
-    if let Some(query) = &request.query {
-        params.push(query);
-        let idx = params.len();
-        query_param_idx = Some(idx);
-        select_clause = format!("ts_headline('english', b.text_content, websearch_to_tsquery('english', ${idx}), 'StartSel=<mark>, StopSel=</mark>') AS search_match, b.*");
-        order_by_clause = format!(
-            "ORDER BY ts_rank(b.search_tokens, websearch_to_tsquery('english', ${idx})) DESC",
-        );
-    } else {
-        params.push(&none_query_param);
-        query_param_idx = None;
-        select_clause = format!("${}::text AS search_match, b.*", params.len());
-    }
-
-    params.push(&user_id);
-    filters.push(format!("b.user_id = ${}", params.len()));
-
-    if let Some(idx) = query_param_idx {
-        filters.push(format!(
-            "b.search_tokens @@ websearch_to_tsquery('english', ${idx})",
-        ));
-    }
-
-    if let Some(tag_filter) = &request.tags_filter {
-        match tag_filter {
-            TagFilter::And(tags) => {
-                params.push(tags);
-                filters.push(format!("b.tags @> ${}", params.len()));
-            }
-            TagFilter::Or(tags) => {
-                params.push(tags);
-                filters.push(format!("b.tags && ${}", params.len()));
-            }
-            TagFilter::Untagged => {
-                filters.push(
-                    "(b.tags IS NULL OR coalesce(array_length(b.tags, 1), 0) = 0)".to_string(),
-                );
-            }
-            TagFilter::Any => {}
-        }
-    }
-
-    let filter_clause = format!("WHERE {}", filters.join(" AND "));
-    let limit_clause = format!("LIMIT {}", request.limit.unwrap_or(20));
-    let offset_clause = if let Some(offset) = request.offset {
-        format!("OFFSET {}", offset)
-    } else {
-        String::new()
+    let filters = build_filters(&user_id, request);
+    let (select_clause, order_by_clause) = match filters.query_idx {
+        Some(idx) => (
+            format!(
+                "ts_headline('english', b.text_content, websearch_to_tsquery('english', ${idx}), \
+                 'StartSel=<mark>, StopSel=</mark>') AS search_match, b.*"
+            ),
+            format!(
+                "ORDER BY ts_rank(b.search_tokens, websearch_to_tsquery('english', ${idx})) DESC"
+            ),
+        ),
+        None => (
+            "NULL::text AS search_match, b.*".to_string(),
+            "ORDER BY b.created_at DESC".to_string(),
+        ),
     };
+    let limit_clause = format!("LIMIT {}", request.limit.unwrap_or(20));
+    let offset_clause = request
+        .offset
+        .map(|offset| format!("OFFSET {offset}"))
+        .unwrap_or_default();
     let sql = format!(
-        "SELECT {select_clause} FROM bookmark b {filter_clause} {order_by_clause} {limit_clause} {offset_clause}"
+        "SELECT {select_clause} FROM bookmark b {} {order_by_clause} {limit_clause} {offset_clause}",
+        filters.clause
     );
 
     debug!(?sql, "Search query");
 
     client
-        .query(&sql, &params)
+        .query(&sql, &filters.params)
         .await?
         .iter()
         .map(|row| {
