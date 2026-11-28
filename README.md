@@ -7,6 +7,7 @@ A self-hosted bookmark management application that helps you organize, search, a
 - **Offline-First**: Store and manage bookmarks entirely on your own infrastructure
 - **AI-Powered Organization**: Automatic tagging and summarization with multi-provider LLM support (Ollama, OpenAI, Anthropic, Gemini, OpenRouter)
 - **RAG-Enhanced Search**: Intelligent search using Retrieval-Augmented Generation to find relevant bookmarks based on semantic similarity
+- **Chat**: Ask questions in a chat; a model searches and reads your bookmarks through read-only tools and names its sources (REST API under `/api/v1/chat`)
 - **Full-Text Search**: Search through bookmark titles, URLs, content, and AI-generated summaries
 - **Tag Management**: Organize bookmarks with manual and AI-suggested tags
 - **Content Extraction**: Automatically extract and store readable content from web pages
@@ -106,7 +107,7 @@ export CHROME_PORT=3001
 
 #### LLM Provider Configuration
 
-AI features (tagging, summarization, embeddings, RAG) are disabled when `LLM_TEXT_MODEL` is not set. To enable them, configure a provider:
+AI features (tagging, summarization, embeddings, RAG, chat) are disabled when `LLM_TEXT_MODEL` is not set. To enable them, configure a provider:
 
 **Ollama (local, default):**
 ```bash
@@ -175,6 +176,8 @@ Embeddings use `AI_EMBED_CHUNK_SIZE=2000` and `AI_EMBED_CHUNK_OVERLAP=200` by de
 |---|---|---|
 | `LLM_PROVIDER` | `ollama` | Text completion provider |
 | `LLM_TEXT_MODEL` | _(none, disables AI)_ | Model for text tasks |
+| `LLM_CHAT_MODEL` | _(falls back to LLM_TEXT_MODEL)_ | Model of the chat. It must accept tool calls |
+| `CHAT_MAX_STEPS` | `12` | Maximum number of model calls in one chat turn |
 | `LLM_EMBEDDING_PROVIDER` | _(falls back to LLM_PROVIDER)_ | Embedding provider |
 | `LLM_EMBEDDING_MODEL` | _(falls back to LLM_TEXT_MODEL)_ | Model for embeddings |
 | `LLM_EMBEDDING_DIMENSION` | _(auto-detected)_ | Optional embedding vector dimension override |
@@ -227,6 +230,7 @@ $ hurl --verbose --test test.hurl
 - **Frontend**: Yew WebAssembly application for modern web experience  
 - **Database**: PostgreSQL for reliable data storage with vector embeddings
 - **AI Integration**: Multi-provider LLM support via [rig-core](https://github.com/0xPlaygrounds/rig) (Ollama, OpenAI, Anthropic, Gemini, OpenRouter)
+- **Chat Harness**: A tool-calling loop on the server. The chat model gets the read-only tools `search_bookmarks`, `semantic_search`, `get_bookmark`, `read_bookmark` and `list_tags`. Each message is stored, and the client polls for new messages
 - **RAG System**: Vector similarity search using embeddings for intelligent bookmark discovery
 - **Content Processing**: dom_smoothie for web page content extraction
 - **Browser Automation**: Browserless Chrome for reliable web page rendering and content extraction

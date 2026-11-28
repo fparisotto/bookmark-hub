@@ -197,3 +197,28 @@ HTTP/1.1 201
 jsonpath "$.url" == "https://tailscale.com/blog/how-nat-traversal-works/"
 jsonpath "$.tags[*]" includes "network"
 jsonpath "$.tags[*]" includes "nat"
+
+# chat capabilities
+GET http://localhost:3000/api/v1/chat/capabilities
+Authorization: Bearer {{token}}
+HTTP/1.1 200
+[Asserts]
+jsonpath "$.enabled" isBoolean
+jsonpath "$.tools" isCollection
+
+# chat sessions of the user
+GET http://localhost:3000/api/v1/chat/sessions
+Authorization: Bearer {{token}}
+HTTP/1.1 200
+[Asserts]
+jsonpath "$.sessions" isCollection
+
+# messages of an unknown chat session
+GET http://localhost:3000/api/v1/chat/sessions/00000000-0000-0000-0000-000000000000/messages
+Authorization: Bearer {{token}}
+HTTP/1.1 404
+
+# delete an unknown chat session
+DELETE http://localhost:3000/api/v1/chat/sessions/00000000-0000-0000-0000-000000000000
+Authorization: Bearer {{token}}
+HTTP/1.1 404

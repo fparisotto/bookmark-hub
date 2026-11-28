@@ -31,7 +31,8 @@ Rust workspace (`server`, `cli`, `spa`, `shared`). Nix flake provides the toolch
 - `spa`: Yew WASM app built with Trunk; output goes to `spa/dist`, which the server serves from the path in `SPA_DIST` at **compile time** (the flake sets it; the devShell uses `spa/dist`). Paths that are not files get `index.html`.
 - `shared`: types shared between crates; depend on it via `path = "../shared"`.
 - SQL migrations are numbered files in `server/schema/` (currently `1_*` through `11_*`). Add new ones with the next sequential prefix; do not edit applied migrations.
-- AI features (tagging, summarization, embeddings, RAG) are **disabled unless `LLM_TEXT_MODEL` is set**. Provider is `ollama` by default; cloud providers need their respective `*_API_KEY`. See README for the full env matrix.
+- `chat`: the chat harness (`server/src/chat/`). `harness.rs` is the tool-calling loop, `history.rs` converts between `rig` messages and `chat_message` rows, and `endpoints/chat.rs` is the REST API under `/api/v1/chat`. A turn runs in a spawned task; the client polls `GET /chat/sessions/{id}/messages?after={seq}`. The loop sends each assistant message back exactly as the provider returned it (`chat_message.raw`), because reasoning models refuse a history without their reasoning data.
+- AI features (tagging, summarization, embeddings, RAG, chat) are **disabled unless `LLM_TEXT_MODEL` is set**. Provider is `ollama` by default; cloud providers need their respective `*_API_KEY`. See README for the full env matrix.
 - `mcp`: optional MCP server (`server/src/mcp/`) exposed at `POST /mcp` via the rmcp Streamable HTTP transport (`rmcp` crate). Reuses the REST `Claim` JWT for bearer auth (`mcp::mcp_bearer_auth`) and the same `AppContext` for DB access. Tool handlers live in `server/src/mcp/server.rs` (`#[tool_router]` impl) and call the functions in `server/src/tools/`. Mounted in `main.rs` via `.merge(mcp::router())`.
 
 ## Conventions
