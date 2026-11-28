@@ -386,15 +386,6 @@ pub async fn mark_embedding_success(
     Ok(())
 }
 
-pub async fn mark_embedding_done_without_chunks(
-    pool: &PgPool,
-    user_id: Uuid,
-    bookmark_id: &str,
-    pipeline_version: i32,
-) -> Result<()> {
-    mark_embedding_success(pool, user_id, bookmark_id, pipeline_version).await
-}
-
 pub async fn reset_embedding_generation_state(pool: &PgPool, pipeline_version: i32) -> Result<()> {
     pool.get()
         .await?

@@ -22,12 +22,9 @@ use crate::{readability, Config};
 const TASK_MAX_RETRIES: i16 = 5;
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // FIXME: use or remove fields
 struct Image {
     id: String,
-    original_url: String,
     original_src: String,
-    content_type: String,
     bytes: Vec<u8>,
 }
 
@@ -403,13 +400,6 @@ async fn process_image_found(http: &Client, image_found: &ImageFound) -> Result<
         .await?
         .error_for_status()?;
 
-    let content_type = response
-        .headers()
-        .get("Content-Type")
-        .map(|v| v.to_str().unwrap_or("application/octet-stream"))
-        .unwrap_or("application/octet-stream")
-        .to_string();
-
     let bytes = response.bytes().await?.to_vec();
     let elapsed = start.elapsed();
 
@@ -417,15 +407,12 @@ async fn process_image_found(http: &Client, image_found: &ImageFound) -> Result<
         elapsed = ?elapsed,
         url = %image_found.url,
         size_bytes = %bytes.len(),
-        content_type = %content_type,
         "Image downloaded"
     );
 
     Ok(Image {
         id: image_found.id.clone(),
-        original_url: image_found.url.to_string(),
         original_src: image_found.src.to_string(),
-        content_type,
         bytes,
     })
 }

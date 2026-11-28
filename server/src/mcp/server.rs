@@ -33,7 +33,7 @@ pub struct BookmarkMcpServer {
 fn map_err(error: AppError) -> McpError {
     match error {
         AppError::NotFound => McpError::resource_not_found("not_found", None),
-        AppError::Unauthorized | AppError::InvalidToken | AppError::WrongCredentials => {
+        AppError::InvalidToken | AppError::WrongCredentials => {
             McpError::invalid_params("unauthorized", None)
         }
         AppError::BadRequest { .. } | AppError::UnprocessableEntity { .. } => {

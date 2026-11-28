@@ -82,16 +82,6 @@ pub enum SearchType {
     Phrase,
 }
 
-#[derive(Debug, PartialEq, Default, Clone, EnumString, Serialize, Deserialize)]
-pub enum TagFilterType {
-    #[default]
-    #[strum(ascii_case_insensitive)]
-    Or,
-
-    #[strum(ascii_case_insensitive)]
-    And,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SearchResultItem {
     pub bookmark: Bookmark,

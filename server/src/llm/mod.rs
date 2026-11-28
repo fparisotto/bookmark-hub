@@ -130,7 +130,6 @@ impl LlmLimiter {
 /// Provider-agnostic LLM client supporting mixed text/embedding providers.
 #[derive(Clone)]
 pub struct LlmClient {
-    pub text_provider: String,
     pub text_model: String,
     text: DynModel<Completion>,
     pub embedding_provider: String,

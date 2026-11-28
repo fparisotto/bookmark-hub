@@ -1,7 +1,6 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use axum::http::header::WWW_AUTHENTICATE;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -16,8 +15,6 @@ struct ErrorsPayload {
 
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
-    #[error("authentication_required")]
-    Unauthorized,
     #[error("action_not_allowed")]
     Forbidden,
     #[error("request_path_not_found")]
@@ -42,8 +39,6 @@ pub enum Error {
     TooManyRequests { retry_after_secs: u64 },
     #[error("wrong_credentials")]
     WrongCredentials,
-    #[error("missing_credentials")]
-    MissingCredentials,
     #[error("invalid_token")]
     InvalidToken,
     #[error("internal_error")]
@@ -113,10 +108,8 @@ impl Error {
             Error::Forbidden => StatusCode::FORBIDDEN,
             Error::InvalidToken => StatusCode::UNAUTHORIZED,
             Error::Jwt(_) => StatusCode::INTERNAL_SERVER_ERROR,
-            Error::MissingCredentials => StatusCode::BAD_REQUEST,
             Error::NotFound => StatusCode::NOT_FOUND,
             Error::TooManyRequests { .. } => StatusCode::TOO_MANY_REQUESTS,
-            Error::Unauthorized => StatusCode::UNAUTHORIZED,
             Error::UnprocessableEntity { .. } => StatusCode::UNPROCESSABLE_ENTITY,
             Error::WrongCredentials => StatusCode::UNAUTHORIZED,
         }
@@ -161,17 +154,6 @@ impl IntoResponse for Error {
                 );
                 return t.into_response();
             }
-            Self::Unauthorized => {
-                warn!("Unauthorized access attempt");
-                let t = (
-                    self.status_code(),
-                    [(WWW_AUTHENTICATE, HeaderValue::from_static("Token"))]
-                        .into_iter()
-                        .collect::<HeaderMap>(),
-                    self.to_string(),
-                );
-                return t.into_response();
-            }
             Self::Forbidden => {
                 warn!("Forbidden access attempt");
             }
@@ -180,9 +162,6 @@ impl IntoResponse for Error {
             }
             Self::WrongCredentials => {
                 warn!("Authentication failed - wrong credentials");
-            }
-            Self::MissingCredentials => {
-                warn!("Authentication failed - missing credentials");
             }
             Self::InvalidToken => {
                 warn!("Authentication failed - invalid token");

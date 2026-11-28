@@ -93,7 +93,7 @@ async fn process_bookmark_chunks(
     settings: &AiDaemonSettings,
 ) -> Result<usize> {
     if candidate.text_content.len() < 200 {
-        ai::mark_embedding_done_without_chunks(
+        ai::mark_embedding_success(
             pool,
             candidate.user_id,
             &candidate.bookmark_id,
@@ -111,7 +111,7 @@ async fn process_bookmark_chunks(
     .context("Failed to create embedding text chunks")?;
 
     if chunks.is_empty() {
-        ai::mark_embedding_done_without_chunks(
+        ai::mark_embedding_success(
             pool,
             candidate.user_id,
             &candidate.bookmark_id,
