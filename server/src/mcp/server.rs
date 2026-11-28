@@ -6,14 +6,9 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use rmcp::{tool, tool_handler, tool_router, ErrorData as McpError, RoleServer, ServerHandler};
 use serde_json::Value;
-use shared::{RagHistoryRequest, RagQueryRequest};
-use tracing::warn;
 
-use super::tools::{RagHistoryParams, RagQueryParams};
-use crate::db::rag as rag_db;
 use crate::endpoints::Claim;
 use crate::error::Error as AppError;
-use crate::rag::RagEngine;
 use crate::tools::params::{
     AppendTagsParams, CreateBookmarkParams, DeleteBookmarkParams, GetBookmarkParams,
     GetBookmarksByTagParams, ListTasksParams, ReadBookmarkParams, SearchBookmarksParams,
@@ -204,61 +199,6 @@ impl BookmarkMcpServer {
     ) -> Result<CallToolResult, McpError> {
         ok_value(tools::list_tasks(&tool_ctx(&ctx)?, params).await)
     }
-
-    #[tool(
-        description = "Ask a question and answer it using the content of your saved bookmarks (RAG). Requires an LLM provider to be configured on the server."
-    )]
-    async fn rag_query(
-        &self,
-        ctx: RequestContext<RoleServer>,
-        Parameters(params): Parameters<RagQueryParams>,
-    ) -> Result<CallToolResult, McpError> {
-        let (claim, app_ctx) = auth_ctx(&ctx)?;
-        let llm_client = match &app_ctx.llm_client {
-            Some(client) => client.clone(),
-            None => {
-                warn!("rag_query called via mcp but llm is not configured");
-                return Err(McpError::invalid_params(tools::AI_NOT_AVAILABLE, None));
-            }
-        };
-        let request = RagQueryRequest {
-            question: params.question,
-            max_chunks: params.max_chunks,
-            similarity_threshold: params.similarity_threshold,
-            max_context_tokens: params.max_context_tokens,
-            hybrid_search: None,
-        };
-        let engine = RagEngine::new(app_ctx.pool.clone(), llm_client);
-        match engine.process_query(claim.user_id, &request).await {
-            Ok(response) => ok_json(&response),
-            Err(err) => {
-                warn!(?err, "mcp rag_query failed");
-                Err(McpError::internal_error(
-                    format!("failed to process rag query: {err}"),
-                    None,
-                ))
-            }
-        }
-    }
-
-    #[tool(
-        description = "List past RAG question/answer sessions for the authenticated user, with the source chunks that backed each answer."
-    )]
-    async fn rag_history(
-        &self,
-        ctx: RequestContext<RoleServer>,
-        Parameters(params): Parameters<RagHistoryParams>,
-    ) -> Result<CallToolResult, McpError> {
-        let (claim, app_ctx) = auth_ctx(&ctx)?;
-        let request = RagHistoryRequest {
-            limit: params.limit,
-            offset: params.offset,
-        };
-        let response = rag_db::get_rag_history(&app_ctx.pool, claim.user_id, &request)
-            .await
-            .map_err(map_err)?;
-        ok_json(&response)
-    }
 }
 
 #[tool_handler]
@@ -272,7 +212,7 @@ impl ServerHandler for BookmarkMcpServer {
         .with_server_info(Implementation::from_build_env())
         .with_protocol_version(ProtocolVersion::V_2025_11_25)
         .with_instructions(
-            "bookmark-hub MCP server. Tools manage bookmarks and tags, search saved content by keyword and by meaning, read bookmark text, and answer questions over indexed bookmarks via RAG."
+            "bookmark-hub MCP server. Tools manage bookmarks and tags, search saved content by keyword and by meaning, and read bookmark text."
                 .to_string(),
         )
     }

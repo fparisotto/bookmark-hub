@@ -6,14 +6,14 @@ A self-hosted bookmark management application that helps you organize, search, a
 
 - **Offline-First**: Store and manage bookmarks entirely on your own infrastructure
 - **AI-Powered Organization**: Automatic tagging and summarization with multi-provider LLM support (Ollama, OpenAI, Anthropic, Gemini, OpenRouter)
-- **RAG-Enhanced Search**: Intelligent search using Retrieval-Augmented Generation to find relevant bookmarks based on semantic similarity
+- **Semantic Search**: Find bookmarks by meaning through vector embeddings
 - **Chat**: Ask questions in a chat; a model searches and reads your bookmarks through read-only tools and names its sources (REST API under `/api/v1/chat`)
 - **Full-Text Search**: Search through bookmark titles, URLs, content, and AI-generated summaries
 - **Tag Management**: Organize bookmarks with manual and AI-suggested tags
 - **Content Extraction**: Automatically extract and store readable content from web pages
 - **Modern Web Interface**: Responsive WebAssembly-based frontend built with Yew
 - **REST API**: Complete API for programmatic access and integrations
-- **MCP Server**: Expose bookmarks, search, tagging, and RAG to AI clients over the Model Context Protocol (Streamable HTTP transport, bearer-token auth)
+- **MCP Server**: Expose bookmarks, keyword and semantic search, and tagging to AI clients over the Model Context Protocol (Streamable HTTP transport, bearer-token auth)
 - **CLI Tools**: Command-line interface for batch operations and automation
 
 ## How to Run
@@ -107,7 +107,7 @@ export CHROME_PORT=3001
 
 #### LLM Provider Configuration
 
-AI features (tagging, summarization, embeddings, RAG, chat) are disabled when `LLM_TEXT_MODEL` is not set. To enable them, configure a provider:
+AI features (tagging, summarization, embeddings, chat) are disabled when `LLM_TEXT_MODEL` is not set. To enable them, configure a provider:
 
 **Ollama (local, default):**
 ```bash
@@ -231,7 +231,7 @@ $ hurl --verbose --test test.hurl
 - **Database**: PostgreSQL for reliable data storage with vector embeddings
 - **AI Integration**: Multi-provider LLM support via [rig-core](https://github.com/0xPlaygrounds/rig) (Ollama, OpenAI, Anthropic, Gemini, OpenRouter)
 - **Chat Harness**: A tool-calling loop on the server. The chat model gets the read-only tools `search_bookmarks`, `semantic_search`, `get_bookmark`, `read_bookmark` and `list_tags`. Each message is stored, and the client polls for new messages
-- **RAG System**: Vector similarity search using embeddings for intelligent bookmark discovery
+- **Embeddings**: A background daemon splits each bookmark into chunks and stores their vectors in pgvector; `semantic_search` reads them
 - **Content Processing**: dom_smoothie for web page content extraction
 - **Browser Automation**: Browserless Chrome for reliable web page rendering and content extraction
 
@@ -261,10 +261,8 @@ Available tools:
 | `search_bookmarks` | Full-text + tag-filter search |
 | `semantic_search` | Search bookmark text by meaning, through the embeddings (requires an LLM provider) |
 | `list_tasks` | Paginated list of ingestion tasks (pending/done/fail) |
-| `rag_query` | Ask a question answered from your bookmark content (requires an LLM provider) |
-| `rag_history` | List past RAG question/answer sessions |
 
-`semantic_search` and the RAG tools (`rag_query`, `rag_history`) are only useful when an LLM provider is configured (see [LLM Provider Configuration](#llm-provider-configuration)).
+`semantic_search` is only useful when an LLM provider is configured (see [LLM Provider Configuration](#llm-provider-configuration)).
 
 ### Connecting a client
 

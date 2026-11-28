@@ -15,14 +15,6 @@ fn tokenizer() -> anyhow::Result<&'static Tokenizer> {
     Ok(TOKENIZER.get_or_init(|| loaded))
 }
 
-/// Count tokens in text using BERT tokenizer
-pub fn count_tokens(text: &str) -> anyhow::Result<usize> {
-    let encoding = tokenizer()?
-        .encode(text, false)
-        .map_err(anyhow::Error::from_boxed)?;
-    Ok(encoding.get_ids().len())
-}
-
 /// Token index ranges of `size` tokens that advance by `size - overlap`. The
 /// last range is shorter when the tokens do not fill it, so every token is in
 /// at least one range.
