@@ -92,10 +92,17 @@ export PG_PORT=5432
 export PG_USER=your_user
 export PG_PASSWORD=your_password
 export PG_DATABASE=bookmark_hub
+export PG_MAX_CONNECTIONS=5
 
 # Application
 export HMAC_KEY=your_secret_key
 export APP_DATA_DIR=/path/to/data
+
+# Optional: listen address (default [::]:3000)
+export APP_BIND=127.0.0.1:3000
+
+# Optional: allowed CORS origin, or * for any origin
+export APP_CORS_ALLOW_ORIGIN=https://bookmarks.example.com
 
 # Optional: refuse new accounts (set it after you create yours)
 export APP_DISABLE_SIGNUP=true
