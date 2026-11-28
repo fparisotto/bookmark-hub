@@ -252,12 +252,17 @@ impl BookmarkMcpServer {
         Parameters(params): Parameters<SearchBookmarksParams>,
     ) -> Result<CallToolResult, McpError> {
         let (claim, app_ctx) = auth_ctx(&ctx)?;
-        let tags_filter = match (params.tags.as_ref(), params.tags_filter_type.as_deref()) {
-            (None, _) | (_, Some("any")) => Some(TagFilter::Any),
-            (Some(_), Some("untagged")) => Some(TagFilter::Untagged),
-            (Some(tags), Some("and")) => Some(TagFilter::And(tags.clone())),
-            (Some(tags), Some("or") | None) => Some(TagFilter::Or(tags.clone())),
-            (Some(_), Some(other)) => {
+        let tags = params.tags.map(|tags| {
+            tags.iter()
+                .map(|tag| tag.to_lowercase())
+                .collect::<Vec<_>>()
+        });
+        let tags_filter = match (tags, params.tags_filter_type.as_deref()) {
+            (_, Some("untagged")) => TagFilter::Untagged,
+            (_, Some("any")) | (None, Some("and" | "or") | None) => TagFilter::Any,
+            (Some(tags), Some("and")) => TagFilter::And(tags),
+            (Some(tags), Some("or") | None) => TagFilter::Or(tags),
+            (_, Some(other)) => {
                 return Err(McpError::invalid_params(
                     format!("unknown tags_filter_type '{other}'"),
                     None,
@@ -266,7 +271,7 @@ impl BookmarkMcpServer {
         };
         let request = SearchRequest {
             query: params.query,
-            tags_filter,
+            tags_filter: Some(tags_filter),
             limit: params.limit,
             offset: params.offset,
         };
