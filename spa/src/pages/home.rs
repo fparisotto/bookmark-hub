@@ -419,6 +419,7 @@ pub fn home(props: &Props) -> Html {
                 RouteKind::Search => state_handle.current_search_route(),
                 RouteKind::Tasks => AppRoute::Tasks,
                 RouteKind::RAG => AppRoute::RAG { tab: None },
+                RouteKind::Chat => AppRoute::Chat { session_id: None },
                 RouteKind::Bookmark => return,
             };
             navigate_with_push.emit(route);
@@ -698,6 +699,14 @@ pub fn home(props: &Props) -> Html {
                     user_session={props.user_session.clone()}
                     tab={*tab}
                     on_tab_change={on_rag_tab_change.clone()} />
+            }
+        }
+        AppRoute::Chat { session_id } => {
+            html! {
+                <crate::pages::chat::ChatPage
+                    user_session={props.user_session.clone()}
+                    session_id={*session_id}
+                    on_navigate={navigate_with_push.clone()} />
             }
         }
     };

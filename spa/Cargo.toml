@@ -20,6 +20,6 @@ url = { workspace = true }
 uuid = { workspace = true }
 wasm-bindgen = "0.2.130"
 wasm-logger = "0.2"
-web-sys = { version = "0.3", features = ["EventTarget", "History", "HtmlInputElement", "Location", "MouseEvent", "PopStateEvent", "UrlSearchParams", "Window"] }
+web-sys = { version = "0.3", features = ["Element", "EventTarget", "History", "HtmlInputElement", "HtmlTextAreaElement", "KeyboardEvent", "Location", "MouseEvent", "PopStateEvent", "UrlSearchParams", "Window"] }
 yew = { version = "0.23", features = ["csr"] }
 yew-hooks = "0.6"
