@@ -85,7 +85,8 @@ impl RagEngine {
             .assess_chunk_relevance(&request.question, all_matches)
             .await?;
 
-        // Step 4: Apply token budget to select chunks that fit within context limits
+        // Step 4: Apply token budget to select chunks that fit within context
+        // limits
         let max_tokens = request
             .max_context_tokens
             .unwrap_or(DEFAULT_MAX_CONTEXT_TOKENS);

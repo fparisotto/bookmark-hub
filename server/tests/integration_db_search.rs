@@ -130,7 +130,7 @@ async fn test_full_text_search() -> anyhow::Result<()> {
     let result = search::search(&db.pool, user_id, &search_req).await?;
 
     // Should find bookmarks containing either "rust" or "programming"
-    assert!(result.items.len() >= 1);
+    assert!(!result.items.is_empty());
     assert!(result.total >= 1);
 
     // The rust bookmark should be first (higher relevance)
@@ -576,7 +576,8 @@ async fn test_combined_search_query_and_tags() -> anyhow::Result<()> {
 
     let result = search::search(&db.pool, user_id, &search_req).await?;
 
-    assert_eq!(result.items.len(), 2); // Both rust bookmarks mention programming
+    assert_eq!(result.items.len(), 2); // Both rust bookmarks mention
+                                       // programming
     assert_eq!(result.total, 2);
 
     let urls: Vec<&String> = result.items.iter().map(|item| &item.bookmark.url).collect();

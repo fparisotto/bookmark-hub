@@ -47,7 +47,7 @@ pub fn bookmark_page(props: &Props) -> Html {
                     Err(error) => {
                         warn!(
                             "Failed to fetch static content from bookmark_id: {}, user_id: {}, error: {}",
-                            &bookmark_id, user_id, error
+                            bookmark_id, user_id, error
                         );
                     }
                 }

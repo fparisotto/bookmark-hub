@@ -1,5 +1,4 @@
-use argon2::password_hash::SaltString;
-use argon2::{Argon2, PasswordHash};
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::{routing, Extension, Json, RequestPartsExt, Router};
@@ -67,7 +66,8 @@ where
             .map_err(|_| Error::InvalidToken)?;
 
         let hmac_key = app_context.config.hmac_key.expose_secret();
-        let decoder = DecodingKey::from_secret(hmac_key.as_bytes());
+        let decoder =
+            DecodingKey::from_secret(hmac_key.as_bytes()).map_err(|_| Error::InvalidToken)?;
 
         let token_data = decode::<Claim>(bearer.token(), &decoder, &Validation::default())
             .map_err(|_| Error::InvalidToken)?;
@@ -78,7 +78,7 @@ where
 
 fn encode_token(config: &Config, claims: &Claim) -> Result<String> {
     let hmac_key = config.hmac_key.expose_secret();
-    let encoder = EncodingKey::from_secret(hmac_key.as_bytes());
+    let encoder = EncodingKey::from_secret(hmac_key.as_bytes())?;
     let header = Header::default();
     let token = encode(&header, claims, &encoder)?;
     Ok(token)
@@ -86,8 +86,7 @@ fn encode_token(config: &Config, claims: &Claim) -> Result<String> {
 
 async fn hash_password(password: SecretString) -> Result<String> {
     tokio::task::spawn_blocking(move || {
-        let salt = SaltString::generate(argon2::password_hash::rand_core::OsRng);
-        match PasswordHash::generate(Argon2::default(), password.expose_secret(), salt.as_salt()) {
+        match Argon2::default().hash_password(password.expose_secret().as_bytes()) {
             Ok(hash) => Ok(hash.to_string()),
             Err(error) => Err(Error::argon2(error.to_string())),
         }
@@ -102,9 +101,10 @@ async fn verify_password(password: SecretString, password_hash: String) -> Resul
             details: format!("invalid password hash: {e}"),
         })?;
 
-        hash.verify_password(&[&Argon2::default()], password.expose_secret())
+        Argon2::default()
+            .verify_password(password.expose_secret().as_bytes(), &hash)
             .map_err(|e| match e {
-                argon2::password_hash::Error::Password => Error::WrongCredentials,
+                argon2::password_hash::Error::PasswordInvalid => Error::WrongCredentials,
                 _ => Error::argon2(format!("failed to verify password hash: {e}")),
             })
     })

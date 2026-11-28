@@ -1,10 +1,10 @@
-use anyhow::Result;
-use rig::client::{CompletionClient, EmbeddingsClient};
-use rig::completion::Prompt;
+use anyhow::{Context, Result};
+use rig::completion::CompletionRequest;
+use rig::structured_output::{json_in_text, prompted_augmentation, AUGMENTATION_SEPARATOR};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use super::{EmbeddingClient, LlmClient, LlmRequestKind, LlmWorkClass, TextClient};
+use super::{LlmClient, LlmRequestKind, LlmWorkClass};
 
 #[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct CombinedChunkAnalysis {
@@ -49,50 +49,22 @@ async fn extract_structured<T>(
     operation_name: &str,
 ) -> Result<T>
 where
-    T: DeserializeOwned + Serialize + schemars::JsonSchema + Send + Sync + 'static,
+    T: DeserializeOwned + schemars::JsonSchema,
 {
-    client
-        .run_with_retry(class, LlmRequestKind::Text, operation_name, || async {
-            let result: Result<T> = match &client.text_client {
-                TextClient::Ollama(c) => {
-                    let e = c
-                        .extractor::<T>(&client.text_model)
-                        .preamble(preamble)
-                        .build();
-                    e.extract(prompt).await.map_err(anyhow::Error::from)
-                }
-                TextClient::OpenAI(c) => {
-                    let e = c
-                        .extractor::<T>(&client.text_model)
-                        .preamble(preamble)
-                        .build();
-                    e.extract(prompt).await.map_err(anyhow::Error::from)
-                }
-                TextClient::Anthropic(c) => {
-                    let e = c
-                        .extractor::<T>(&client.text_model)
-                        .preamble(preamble)
-                        .build();
-                    e.extract(prompt).await.map_err(anyhow::Error::from)
-                }
-                TextClient::Gemini(c) => {
-                    let e = c
-                        .extractor::<T>(&client.text_model)
-                        .preamble(preamble)
-                        .build();
-                    e.extract(prompt).await.map_err(anyhow::Error::from)
-                }
-                TextClient::OpenRouter(c) => {
-                    let e = c
-                        .extractor::<T>(&client.text_model)
-                        .preamble(preamble)
-                        .build();
-                    e.extract(prompt).await.map_err(anyhow::Error::from)
-                }
-            };
-            result
+    let schema = schemars::schema_for!(T);
+    let preamble = format!(
+        "{preamble}{AUGMENTATION_SEPARATOR}{}",
+        prompted_augmentation(&schema.as_value().to_string())
+    );
+    let text = client
+        .run_with_retry(class, LlmRequestKind::Text, operation_name, || {
+            let request = CompletionRequest::new(prompt)
+                .preamble(preamble.as_str())
+                .output_schema(schema.clone());
+            async move { Ok(client.text.call(request).await?.text()) }
         })
-        .await
+        .await?;
+    json_in_text(&text).with_context(|| format!("{operation_name}: reply is not the expected JSON"))
 }
 
 async fn prompt_text(
@@ -103,29 +75,9 @@ async fn prompt_text(
     operation_name: &str,
 ) -> Result<String> {
     client
-        .run_with_retry(class, LlmRequestKind::Text, operation_name, || async {
-            match &client.text_client {
-                TextClient::Ollama(c) => {
-                    let a = c.agent(&client.text_model).preamble(preamble).build();
-                    a.prompt(prompt).await.map_err(anyhow::Error::from)
-                }
-                TextClient::OpenAI(c) => {
-                    let a = c.agent(&client.text_model).preamble(preamble).build();
-                    a.prompt(prompt).await.map_err(anyhow::Error::from)
-                }
-                TextClient::Anthropic(c) => {
-                    let a = c.agent(&client.text_model).preamble(preamble).build();
-                    a.prompt(prompt).await.map_err(anyhow::Error::from)
-                }
-                TextClient::Gemini(c) => {
-                    let a = c.agent(&client.text_model).preamble(preamble).build();
-                    a.prompt(prompt).await.map_err(anyhow::Error::from)
-                }
-                TextClient::OpenRouter(c) => {
-                    let a = c.agent(&client.text_model).preamble(preamble).build();
-                    a.prompt(prompt).await.map_err(anyhow::Error::from)
-                }
-            }
+        .run_with_retry(class, LlmRequestKind::Text, operation_name, || {
+            let request = CompletionRequest::new(prompt).preamble(preamble);
+            async move { Ok(client.text.call(request).await?.text()) }
         })
         .await
 }
@@ -195,83 +147,17 @@ Here are the summaries, separated by new lines: "#;
 }
 
 pub async fn embeddings_background(client: &LlmClient, text: &str) -> Result<Vec<f32>> {
-    embeddings_with_dimensions(
-        &client.embedding_client,
-        &client.embedding_model,
-        text,
-        Some(client.embedding_ndims),
-        client,
-        LlmWorkClass::Background,
-    )
-    .await
+    embed(client, LlmWorkClass::Background, text).await
 }
 
 pub async fn embeddings_interactive(client: &LlmClient, text: &str) -> Result<Vec<f32>> {
-    embeddings_with_dimensions(
-        &client.embedding_client,
-        &client.embedding_model,
-        text,
-        Some(client.embedding_ndims),
-        client,
-        LlmWorkClass::Interactive,
-    )
-    .await
+    embed(client, LlmWorkClass::Interactive, text).await
 }
 
-pub async fn embeddings_with_dimensions(
-    client: &EmbeddingClient,
-    model_name: &str,
-    text: &str,
-    dimensions: Option<usize>,
-    owner: &LlmClient,
-    class: LlmWorkClass,
-) -> Result<Vec<f32>> {
-    use rig::embeddings::EmbeddingModel;
-
-    let embedding = owner
+async fn embed(client: &LlmClient, class: LlmWorkClass, text: &str) -> Result<Vec<f32>> {
+    let embedding = client
         .run_with_retry(class, LlmRequestKind::Embedding, "embeddings", || async {
-            match (client, dimensions) {
-                (EmbeddingClient::Ollama(c), Some(dimensions)) => c
-                    .embedding_model_with_ndims(model_name, dimensions)
-                    .embed_text(text)
-                    .await
-                    .map_err(anyhow::Error::from),
-                (EmbeddingClient::Ollama(c), None) => c
-                    .embedding_model(model_name)
-                    .embed_text(text)
-                    .await
-                    .map_err(anyhow::Error::from),
-                (EmbeddingClient::OpenAI(c), Some(dimensions)) => c
-                    .embedding_model_with_ndims(model_name, dimensions)
-                    .embed_text(text)
-                    .await
-                    .map_err(anyhow::Error::from),
-                (EmbeddingClient::OpenAI(c), None) => c
-                    .embedding_model(model_name)
-                    .embed_text(text)
-                    .await
-                    .map_err(anyhow::Error::from),
-                (EmbeddingClient::Gemini(c), Some(dimensions)) => c
-                    .embedding_model_with_ndims(model_name, dimensions)
-                    .embed_text(text)
-                    .await
-                    .map_err(anyhow::Error::from),
-                (EmbeddingClient::Gemini(c), None) => c
-                    .embedding_model(model_name)
-                    .embed_text(text)
-                    .await
-                    .map_err(anyhow::Error::from),
-                (EmbeddingClient::OpenRouter(c), Some(dimensions)) => c
-                    .embedding_model_with_ndims(model_name, dimensions)
-                    .embed_text(text)
-                    .await
-                    .map_err(anyhow::Error::from),
-                (EmbeddingClient::OpenRouter(c), None) => c
-                    .embedding_model(model_name)
-                    .embed_text(text)
-                    .await
-                    .map_err(anyhow::Error::from),
-            }
+            Ok(client.embedding.embed_text(text).await?)
         })
         .await?;
 

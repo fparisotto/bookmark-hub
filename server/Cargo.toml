@@ -6,42 +6,40 @@ edition.workspace = true
 [dependencies]
 ammonia = "4"
 anyhow = { workspace = true }
-argon2 = "0.5"
+argon2 = "0.6"
 async-trait = "0.1"
 axum = { version = "0.8" }
 axum-extra = { version = "0.12", features = ["typed-header"] }
 axum-macros = "0.5"
-axum-otel-metrics = "0.13"
+axum-otel-metrics = "0.14"
 base64-url = { workspace = true }
 cantrip = "0.5"
 chrono = { workspace = true }
-clap = { version = "4.5", features = ["derive", "env"] }
+clap = { version = "4.6", features = ["derive", "env"] }
 deadpool-postgres = "0.14"
-dom_smoothie = "0.18"
-flate2 = "1.0"
+dom_smoothie = "0.20"
+flate2 = "1.1"
 futures = "0.3"
 headless_chrome = "1.0"
 hex = { workspace = true }
 hmac = "0.13"
-jsonwebtoken = { version = "10", features = ["rust_crypto"] }
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 lol_html = "3.0"
-metrics = "0.24"
-metrics-exporter-prometheus = "0.18"
 murmur3 = "0.5"
-rig-core = { version = "0.33", features = ["derive"] }
-opentelemetry_sdk = "0.32"
+rig = { package = "rig-core", version = "0.47", features = ["derive", "reqwest"] }
+rig-reqwest = "0.47"
 postgres-from-row = "0.5.2"
-postgres-types = { version = "0.2.9", features = ["derive"] }
+postgres-types = { version = "0.2.14", features = ["derive"] }
 rand = "0.10"
 reqwest = { version = "0.13", features = ["json"] }
-rmcp = { version = "2.1", features = [
+rmcp = { version = "3.12", features = [
   "server",
   "macros",
   "schemars",
   "transport-streamable-http-server",
   "transport-streamable-http-server-session",
 ] }
-schemars = "1.0.4"
+schemars = "1.2.3"
 secrecy = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -67,7 +65,7 @@ url = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
-testcontainers = { version = "0.27" }
+testcontainers = { version = "0.28" }
 
 [features]
 integration-tests = []

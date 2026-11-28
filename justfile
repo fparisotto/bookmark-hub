@@ -26,8 +26,7 @@ build-container:
   #!/usr/bin/env bash
   set -euo pipefail
   nix build ".#containerImage"
-  IMAGE_TAG=$(docker load < result | awk '{ print $3 }')
-  docker tag "$IMAGE_TAG" "bookmark-hub:latest"
+  skopeo copy docker-archive:result containers-storage:localhost/bookmark-hub:latest
 
 run-spa:
   #!/usr/bin/env bash

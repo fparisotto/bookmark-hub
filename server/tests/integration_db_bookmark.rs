@@ -358,7 +358,8 @@ async fn test_update_tags_append() -> anyhow::Result<()> {
     let updated =
         bookmark::update_tags(&db.pool, user_id, &saved.bookmark_id, &tag_operation).await?;
 
-    // Should contain both original and new tags (order may vary due to DISTINCT)
+    // Should contain both original and new tags (order may vary due to
+    // DISTINCT)
     let mut expected_tags = vec![
         "initial".to_string(),
         "existing".to_string(),
@@ -495,7 +496,8 @@ async fn test_get_tag_count_by_user() -> anyhow::Result<()> {
     let counts_map: std::collections::HashMap<String, i64> = tag_counts.into_iter().collect();
 
     assert_eq!(counts_map.get("rust"), Some(&2)); // appears in 2 bookmarks
-    assert_eq!(counts_map.get("programming"), Some(&2)); // appears in 2 bookmarks
+    assert_eq!(counts_map.get("programming"), Some(&2)); // appears in 2
+                                                         // bookmarks
     assert_eq!(counts_map.get("web"), Some(&1)); // appears in 1 bookmark
     assert!(!counts_map.contains_key("nonexistent")); // should not exist
 
@@ -504,7 +506,8 @@ async fn test_get_tag_count_by_user() -> anyhow::Result<()> {
     let user2_map: std::collections::HashMap<String, i64> = user2_counts.into_iter().collect();
 
     assert_eq!(user2_map.get("rust"), Some(&1)); // only 1 for user2
-    assert!(!user2_map.contains_key("programming")); // user2 doesn't have this tag
+    assert!(!user2_map.contains_key("programming")); // user2 doesn't have this
+                                                     // tag
 
     Ok(())
 }
@@ -733,7 +736,8 @@ async fn test_user_isolation() -> anyhow::Result<()> {
     assert_eq!(user2_bookmarks.len(), 1);
     assert_eq!(user2_bookmarks[0].user_id, user2_id);
 
-    // Test get_with_user_data isolation (user can't access other user's bookmarks)
+    // Test get_with_user_data isolation (user can't access other user's
+    // bookmarks)
     let user1_cant_access =
         bookmark::get_with_user_data(&db.pool, user1_id, &bookmark2.bookmark_id).await?;
     assert!(user1_cant_access.is_none());

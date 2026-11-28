@@ -1,31 +1,43 @@
 use std::time::Duration;
 
 use anyhow::{bail, Result};
-use rig::client::{EmbeddingsClient, Nothing};
-use rig::providers::{anthropic, gemini, ollama, openai, openrouter};
-use secrecy::ExposeSecret;
+use rig::operation::{Completion, Embedding};
+use rig::providers::anthropic::AnthropicConfig;
+use rig::providers::gemini::GeminiConfig;
+use rig::providers::ollama::OllamaConfig;
+use rig::providers::openai::wire::OPENROUTER;
+use rig::providers::openai::OpenAIConfig;
+use rig::DynModel;
+use rig_reqwest::ReqwestClient;
+use secrecy::{ExposeSecret, SecretString};
 
-use super::{EmbeddingClient, LlmClient, RetrySettings, TextClient};
+use super::{LlmClient, RetrySettings};
 use crate::LlmParams;
 
-/// Strip trailing slash from URL to avoid double-slash in rig-core's URL
-/// construction.
-fn ollama_base_url(params: &LlmParams) -> String {
-    params
+const DEFAULT_OLLAMA_URL: &str = "http://localhost:11434";
+
+fn ollama_config(params: &LlmParams) -> OllamaConfig {
+    let url = params
         .ollama_url
         .as_ref()
-        .map(|u| u.as_str().trim_end_matches('/').to_string())
-        .unwrap_or_else(|| "http://localhost:11434".to_string())
+        .map(|u| u.as_str())
+        .unwrap_or(DEFAULT_OLLAMA_URL);
+    OllamaConfig::new().with_base_url(url)
 }
 
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
-fn http_client(params: &LlmParams) -> Result<reqwest::Client> {
+fn http_client(params: &LlmParams) -> Result<ReqwestClient> {
     let timeout = params
         .llm_request_timeout_secs
         .map(Duration::from_secs)
         .unwrap_or(DEFAULT_REQUEST_TIMEOUT);
-    Ok(reqwest::Client::builder().timeout(timeout).build()?)
+    Ok(reqwest::Client::builder().timeout(timeout).build()?.into())
+}
+
+fn required_key<'a>(key: Option<&'a SecretString>, message: &str) -> Result<&'a str> {
+    key.map(ExposeSecret::expose_secret)
+        .ok_or_else(|| anyhow::anyhow!("{message}"))
 }
 
 /// Build an LlmClient from configuration params.
@@ -36,7 +48,7 @@ pub async fn build_llm_client(params: &LlmParams) -> Result<Option<LlmClient>> {
         None => return Ok(None),
     };
 
-    let text_client = build_text_client(params)?;
+    let text = build_text_model(params, &text_model)?;
     let limiter = std::sync::Arc::new(super::LlmLimiter::new(params));
 
     let emb_provider = params
@@ -47,19 +59,23 @@ pub async fn build_llm_client(params: &LlmParams) -> Result<Option<LlmClient>> {
         .llm_embedding_model
         .clone()
         .unwrap_or_else(|| text_model.clone());
-    let embedding_client = build_embedding_client(emb_provider, params)?;
     let embedding_ndims =
-        resolve_embedding_dimensions(params, emb_provider, &embedding_model, &embedding_client)
-            .await?;
+        resolve_embedding_dimensions(params, emb_provider, &embedding_model).await?;
+    let embedding = build_embedding_model(
+        emb_provider,
+        params,
+        &embedding_model,
+        Some(embedding_ndims),
+    )?;
 
     Ok(Some(LlmClient {
         text_provider: params.llm_provider.clone(),
-        text_client,
         text_model,
+        text,
         embedding_provider: emb_provider.to_string(),
-        embedding_client,
         embedding_model,
         embedding_ndims,
+        embedding,
         limiter,
         retry: RetrySettings {
             base_delay: Duration::from_millis(params.llm_retry_base_delay_ms),
@@ -73,7 +89,6 @@ async fn resolve_embedding_dimensions(
     params: &LlmParams,
     provider: &str,
     model: &str,
-    client: &EmbeddingClient,
 ) -> Result<usize> {
     if let Some(dimensions) = params.llm_embedding_dimension {
         return Ok(dimensions);
@@ -83,40 +98,10 @@ async fn resolve_embedding_dimensions(
         return Ok(dimensions);
     }
 
-    let probe = probe_embedding_dimensions(client, model).await?;
-    Ok(probe.len())
-}
-
-async fn probe_embedding_dimensions(client: &EmbeddingClient, model: &str) -> Result<Vec<f32>> {
-    use rig::embeddings::EmbeddingModel;
-
-    let embedding = match client {
-        EmbeddingClient::Ollama(c) => {
-            c.embedding_model(model)
-                .embed_text("dimension probe")
-                .await?
-        }
-        EmbeddingClient::OpenAI(c) => {
-            c.embedding_model(model)
-                .embed_text("dimension probe")
-                .await?
-        }
-        EmbeddingClient::Gemini(c) => {
-            c.embedding_model(model)
-                .embed_text("dimension probe")
-                .await?
-        }
-        EmbeddingClient::OpenRouter(c) => {
-            c.embedding_model(model)
-                .embed_text("dimension probe")
-                .await?
-        }
-    };
-    Ok(embedding
-        .vec
-        .into_iter()
-        .map(|value| value as f32)
-        .collect())
+    let probe = build_embedding_model(provider, params, model, None)?
+        .embed_text("dimension probe")
+        .await?;
+    Ok(probe.vec.len())
 }
 
 fn infer_embedding_dimensions(provider: &str, model: &str) -> Option<usize> {
@@ -145,139 +130,106 @@ fn infer_embedding_dimensions(provider: &str, model: &str) -> Option<usize> {
     }
 }
 
-fn build_text_client(params: &LlmParams) -> Result<TextClient> {
-    match params.llm_provider.as_str() {
-        "ollama" => {
-            let url = ollama_base_url(params);
-            let client = ollama::Client::builder()
-                .base_url(&url)
-                .http_client(http_client(params)?)
-                .api_key(Nothing)
-                .build()?;
-            Ok(TextClient::Ollama(client))
-        }
+fn build_text_model(params: &LlmParams, model: &str) -> Result<DynModel<Completion>> {
+    let http = http_client(params)?;
+    let model = match params.llm_provider.as_str() {
+        "ollama" => ollama_config(params)
+            .connect(http)
+            .completion(model)
+            .erase(),
         "openai" => {
-            let key = params
-                .openai_api_key
-                .as_ref()
-                .map(ExposeSecret::expose_secret)
-                .ok_or_else(|| anyhow::anyhow!("OPENAI_API_KEY required for openai provider"))?;
-            let client = openai::Client::builder()
-                .api_key(key)
-                .http_client(http_client(params)?)
-                .build()?;
-            Ok(TextClient::OpenAI(client))
+            let key = required_key(
+                params.openai_api_key.as_ref(),
+                "OPENAI_API_KEY required for openai provider",
+            )?;
+            OpenAIConfig::new(key)
+                .connect(http)
+                .completion(model)
+                .erase()
         }
         "anthropic" => {
-            let key = params
-                .anthropic_api_key
-                .as_ref()
-                .map(ExposeSecret::expose_secret)
-                .ok_or_else(|| {
-                    anyhow::anyhow!("ANTHROPIC_API_KEY required for anthropic provider")
-                })?;
-            let client = anthropic::Client::builder()
-                .api_key(key)
-                .http_client(http_client(params)?)
-                .build()?;
-            Ok(TextClient::Anthropic(client))
+            let key = required_key(
+                params.anthropic_api_key.as_ref(),
+                "ANTHROPIC_API_KEY required for anthropic provider",
+            )?;
+            AnthropicConfig::new(key)
+                .connect(http)
+                .completion(model)
+                .erase()
         }
         "gemini" => {
-            let key = params
-                .gemini_api_key
-                .as_ref()
-                .map(ExposeSecret::expose_secret)
-                .ok_or_else(|| anyhow::anyhow!("GEMINI_API_KEY required for gemini provider"))?;
-            let client = gemini::Client::builder()
-                .api_key(key)
-                .http_client(http_client(params)?)
-                .build()?;
-            Ok(TextClient::Gemini(client))
+            let key = required_key(
+                params.gemini_api_key.as_ref(),
+                "GEMINI_API_KEY required for gemini provider",
+            )?;
+            GeminiConfig::new(key)
+                .connect(http)
+                .completion(model)
+                .erase()
         }
         "openrouter" => {
-            let key = params
-                .openrouter_api_key
-                .as_ref()
-                .map(ExposeSecret::expose_secret)
-                .ok_or_else(|| {
-                    anyhow::anyhow!("OPENROUTER_API_KEY required for openrouter provider")
-                })?;
-            let client = openrouter::Client::builder()
-                .api_key(key)
-                .http_client(http_client(params)?)
-                .build()?;
-            Ok(TextClient::OpenRouter(client))
+            let key = required_key(
+                params.openrouter_api_key.as_ref(),
+                "OPENROUTER_API_KEY required for openrouter provider",
+            )?;
+            OpenAIConfig::with_key(&OPENROUTER, key)
+                .connect(http)
+                .chat(model)
+                .erase()
         }
         other => bail!("Unknown LLM_PROVIDER: {other}"),
-    }
+    };
+    Ok(model)
 }
 
-fn build_embedding_client(provider: &str, params: &LlmParams) -> Result<EmbeddingClient> {
-    // For embedding provider, use LLM_EMBEDDING_API_KEY if set, otherwise fall back
-    // to the main provider's API key.
-    match provider {
-        "ollama" => {
-            let url = ollama_base_url(params);
-            let client = ollama::Client::builder()
-                .base_url(&url)
-                .http_client(http_client(params)?)
-                .api_key(Nothing)
-                .build()?;
-            Ok(EmbeddingClient::Ollama(client))
-        }
+/// The embedding provider reads `LLM_EMBEDDING_API_KEY` when set, and the
+/// provider's own API key otherwise.
+fn build_embedding_model(
+    provider: &str,
+    params: &LlmParams,
+    model: &str,
+    ndims: Option<usize>,
+) -> Result<DynModel<Embedding>> {
+    let http = http_client(params)?;
+    let embedding_key = params.llm_embedding_api_key.as_ref();
+    let model = match provider {
+        "ollama" => ollama_config(params)
+            .connect(http)
+            .embedding(model, ndims)
+            .erase(),
         "openai" => {
-            let key = params
-                .llm_embedding_api_key
-                .as_ref()
-                .map(ExposeSecret::expose_secret)
-                .or(params.openai_api_key.as_ref().map(ExposeSecret::expose_secret))
-                .ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "OPENAI_API_KEY or LLM_EMBEDDING_API_KEY required for openai embeddings"
-                    )
-                })?;
-            let client = openai::Client::builder()
-                .api_key(key)
-                .http_client(http_client(params)?)
-                .build()?;
-            Ok(EmbeddingClient::OpenAI(client))
+            let key = required_key(
+                embedding_key.or(params.openai_api_key.as_ref()),
+                "OPENAI_API_KEY or LLM_EMBEDDING_API_KEY required for openai embeddings",
+            )?;
+            OpenAIConfig::new(key)
+                .connect(http)
+                .embedding(model, ndims)
+                .erase()
         }
         "gemini" => {
-            let key = params
-                .llm_embedding_api_key
-                .as_ref()
-                .map(ExposeSecret::expose_secret)
-                .or(params.gemini_api_key.as_ref().map(ExposeSecret::expose_secret))
-                .ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "GEMINI_API_KEY or LLM_EMBEDDING_API_KEY required for gemini embeddings"
-                    )
-                })?;
-            let client = gemini::Client::builder()
-                .api_key(key)
-                .http_client(http_client(params)?)
-                .build()?;
-            Ok(EmbeddingClient::Gemini(client))
+            let key = required_key(
+                embedding_key.or(params.gemini_api_key.as_ref()),
+                "GEMINI_API_KEY or LLM_EMBEDDING_API_KEY required for gemini embeddings",
+            )?;
+            GeminiConfig::new(key)
+                .connect(http)
+                .embedding(model, ndims)
+                .erase()
         }
         "openrouter" => {
-            let key = params
-                .llm_embedding_api_key
-                .as_ref()
-                .map(ExposeSecret::expose_secret)
-                .or(params.openrouter_api_key.as_ref().map(ExposeSecret::expose_secret))
-                .ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "OPENROUTER_API_KEY or LLM_EMBEDDING_API_KEY required for openrouter embeddings"
-                    )
-                })?;
-            let client = openrouter::Client::builder()
-                .api_key(key)
-                .http_client(http_client(params)?)
-                .build()?;
-            Ok(EmbeddingClient::OpenRouter(client))
+            let key = required_key(
+                embedding_key.or(params.openrouter_api_key.as_ref()),
+                "OPENROUTER_API_KEY or LLM_EMBEDDING_API_KEY required for openrouter embeddings",
+            )?;
+            OpenAIConfig::with_key(&OPENROUTER, key)
+                .connect(http)
+                .embedding(model, ndims)
+                .erase()
         }
         other => bail!(
             "Provider '{other}' does not support embeddings. Use LLM_EMBEDDING_PROVIDER to select ollama, openai, gemini, or openrouter for embeddings."
         ),
-    }
+    };
+    Ok(model)
 }

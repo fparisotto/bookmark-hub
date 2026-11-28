@@ -7,7 +7,7 @@ edition.workspace = true
 anyhow = { workspace = true }
 base64-url = { workspace = true }
 chrono = { workspace = true }
-clap = { version = "4.5", features = ["derive", "env"] }
+clap = { version = "4.6", features = ["derive", "env"] }
 home = "0.5"
 reqwest = { version = "0.13", features = ["json"] }
 serde = { workspace = true }
@@ -18,4 +18,4 @@ tracing = { version = "0.1", features = ["log"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = { workspace = true }
 uuid = { workspace = true }
-scraper = "0.27"
+scraper = "0.29"

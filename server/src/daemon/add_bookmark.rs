@@ -182,7 +182,7 @@ async fn handle_task(
     info!("Processing new bookmark for url={}", &task.url);
     let output = process_url(http, chrome_client, &task.user_id, &task.url)
         .await
-        .with_context(|| format!("process_url: {}", &task.url))?;
+        .with_context(|| format!("process_url: {}", task.url))?;
 
     let bookmark = Bookmark {
         bookmark_id: output.bookmark_id,
@@ -208,7 +208,7 @@ async fn handle_task(
             return Err(error).with_context(|| {
                 format!(
                     "save_bookmark_into_database: bookmark_id={}",
-                    &bookmark.bookmark_id
+                    bookmark.bookmark_id
                 )
             });
         }
@@ -225,13 +225,13 @@ async fn handle_task(
     .with_context(|| {
         format!(
             "save_static_content: bookmark_id={}",
-            &bookmark_saved.bookmark_id
+            bookmark_saved.bookmark_id
         )
     })?;
 
     info!(
         url = task.url,
-        bookmark_id = format!("{}", &bookmark_saved.bookmark_id),
+        bookmark_id = bookmark_saved.bookmark_id.to_string(),
         "Bookmark created",
     );
     Ok(())

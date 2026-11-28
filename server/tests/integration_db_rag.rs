@@ -596,8 +596,8 @@ async fn test_get_bookmarks_without_chunks() -> anyhow::Result<()> {
 
     for (_bookmark_id, url, title, domain, text_content) in &bookmarks_data {
         let bookmark = create_test_bookmark(user_id, url, title, domain, None);
-        // Note: We simulate the bookmark creation for this test since we're testing
-        // chunk functionality
+        // Note: We simulate the bookmark creation for this test since we're
+        // testing chunk functionality
         let _ = bookmark::save(&db.pool, &bookmark, text_content).await;
     }
 
