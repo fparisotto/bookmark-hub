@@ -114,10 +114,10 @@ Authorization: Bearer {{token}}
 HTTP/1.1 200
 [Asserts]
 jsonpath "$.tags" count == 4
-jsonpath "$.tags[?(@.tag=='rust')].count" includes 2
-jsonpath "$.tags[?(@.tag=='tokio')].count" includes 2
-jsonpath "$.tags[?(@.tag=='tracing')].count" includes 1
-jsonpath "$.tags[?(@.tag=='metrics')].count" includes 1
+jsonpath "$.tags[?(@.tag=='rust')].count" == 2
+jsonpath "$.tags[?(@.tag=='tokio')].count" == 2
+jsonpath "$.tags[?(@.tag=='tracing')].count" == 1
+jsonpath "$.tags[?(@.tag=='metrics')].count" == 1
 
 # get_bookmarks_by_tag
 GET http://localhost:3000/api/v1/tags/metrics

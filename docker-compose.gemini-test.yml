@@ -11,6 +11,9 @@ services:
       RUST_LOG: info,server=debug
       APP_BIND: "[::]:3000"
       APP_DATA_DIR: /data
+      # Cache of the tokenizer download. The image sets no HOME, and the
+      # tokenizer library needs a cache directory.
+      HF_HOME: /data/hf-cache
       HMAC_KEY: test-hmac-key-for-local-development-only
       PG_HOST: postgres
       PG_PORT: 5432
