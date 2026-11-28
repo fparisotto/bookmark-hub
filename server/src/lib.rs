@@ -201,6 +201,14 @@ impl LlmParams {
             self.llm_max_in_flight_background <= self.llm_max_in_flight_total,
             "LLM_MAX_IN_FLIGHT_BACKGROUND must be less than or equal to LLM_MAX_IN_FLIGHT_TOTAL"
         );
+        for (name, rpm) in [
+            ("LLM_TEXT_RPM_INTERACTIVE", self.llm_text_rpm_interactive),
+            ("LLM_TEXT_RPM_BACKGROUND", self.llm_text_rpm_background),
+            ("LLM_EMBED_RPM_INTERACTIVE", self.llm_embed_rpm_interactive),
+            ("LLM_EMBED_RPM_BACKGROUND", self.llm_embed_rpm_background),
+        ] {
+            ensure!(rpm != Some(0), "{name} must be greater than 0");
+        }
         ensure!(
             self.ai_text_claim_window_secs > 0,
             "AI_TEXT_CLAIM_WINDOW_SECS must be greater than 0"
