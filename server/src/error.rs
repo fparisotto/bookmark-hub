@@ -111,7 +111,7 @@ impl Error {
             Error::DatabaseError(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Error::DatabasePool(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Error::Forbidden => StatusCode::FORBIDDEN,
-            Error::InvalidToken => StatusCode::BAD_REQUEST,
+            Error::InvalidToken => StatusCode::UNAUTHORIZED,
             Error::Jwt(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Error::MissingCredentials => StatusCode::BAD_REQUEST,
             Error::NotFound => StatusCode::NOT_FOUND,
