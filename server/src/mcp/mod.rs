@@ -46,7 +46,8 @@ async fn mcp_bearer_auth(
         None => return Err(StatusCode::UNAUTHORIZED),
     };
 
-    let decoder = DecodingKey::from_secret(ctx.config.hmac_key.expose_secret().as_bytes());
+    let decoder = DecodingKey::from_secret(ctx.config.hmac_key.expose_secret().as_bytes())
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     match decode::<Claim>(bearer, &decoder, &Validation::default()) {
         Ok(data) => {
             let mut request = request;

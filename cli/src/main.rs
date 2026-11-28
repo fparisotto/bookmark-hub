@@ -322,8 +322,9 @@ fn parse_firefox_bookmarks(html: &str, folder_name: &str) -> anyhow::Result<Vec<
     for h3 in document.select(&h3_selector) {
         let text = h3.text().collect::<String>();
         if text.trim() == folder_name {
-            // Firefox HTML structure after parsing: <DT><H3>name</H3><DL>...</DL></DT>
-            // The DL is a sibling of the H3 within the same DT
+            // Firefox HTML structure after parsing:
+            // <DT><H3>name</H3><DL>...</DL></DT> The DL is a sibling of the H3
+            // within the same DT
             if let Some(parent_dt) = h3.parent() {
                 if let Some(parent_ref) = scraper::ElementRef::wrap(parent_dt) {
                     // Look for DL inside the parent DT

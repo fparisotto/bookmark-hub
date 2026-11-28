@@ -58,8 +58,8 @@ pub fn app() -> Html {
                         logged.set(true);
                         log::info!(
                             "User login successful, username: {username}, user_id: {user_id}",
-                            username = &response.username,
-                            user_id = &response.user_id
+                            username = response.username,
+                            user_id = response.user_id
                         );
                     }
                     Err(error) => {

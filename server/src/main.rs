@@ -242,12 +242,12 @@ async fn setup_add_bookmark_daemon(
 ) -> anyhow::Result<()> {
     let data_dir = config.data_dir.clone();
     if !data_dir.exists() || !data_dir.is_dir() {
-        bail!("Data dir is not a directory, {:?}", &config.data_dir);
+        bail!("Data dir is not a directory, {:?}", config.data_dir);
     }
     if data_dir.metadata()?.permissions().readonly() {
         bail!(
             "Data dir is readonly, needs write access, {:?}",
-            &config.data_dir
+            config.data_dir
         );
     }
     {

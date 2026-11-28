@@ -95,8 +95,8 @@ impl ChromeClient {
         tab.wait_for_element("body")
             .context("Failed waiting for body element")?;
 
-        // Try to wait for common content indicators, but don't fail if not found
-        // This helps ensure dynamic content has loaded
+        // Try to wait for common content indicators, but don't fail if not
+        // found This helps ensure dynamic content has loaded
         match tab.wait_for_element_with_custom_timeout(
             "article, main, [role='main'], #content, .content",
             Duration::from_secs(2),

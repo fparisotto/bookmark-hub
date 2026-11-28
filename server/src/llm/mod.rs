@@ -10,29 +10,11 @@ pub use operations::*;
 pub use provider::build_llm_client;
 use rand::RngExt;
 use reqwest::StatusCode;
-use rig::providers::{anthropic, gemini, ollama, openai, openrouter};
+use rig::operation::{Completion, Embedding};
+use rig::DynModel;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
 use tracing::warn;
-
-/// Text completion client supporting multiple LLM providers.
-#[derive(Clone)]
-pub enum TextClient {
-    Ollama(ollama::Client),
-    OpenAI(openai::Client),
-    Anthropic(anthropic::Client),
-    Gemini(gemini::Client),
-    OpenRouter(openrouter::Client),
-}
-
-/// Embedding client supporting providers with embedding APIs.
-#[derive(Clone)]
-pub enum EmbeddingClient {
-    Ollama(ollama::Client),
-    OpenAI(openai::Client),
-    Gemini(gemini::Client),
-    OpenRouter(openrouter::Client),
-}
 
 #[derive(Debug, Clone, Copy)]
 pub enum LlmWorkClass {
@@ -149,12 +131,12 @@ impl LlmLimiter {
 #[derive(Clone)]
 pub struct LlmClient {
     pub text_provider: String,
-    pub text_client: TextClient,
     pub text_model: String,
+    text: DynModel<Completion>,
     pub embedding_provider: String,
-    pub embedding_client: EmbeddingClient,
     pub embedding_model: String,
     pub embedding_ndims: usize,
+    embedding: DynModel<Embedding>,
     limiter: Arc<LlmLimiter>,
     retry: RetrySettings,
 }
@@ -213,6 +195,9 @@ fn retry_delay(base: Duration, max: Duration, attempt: u32) -> Duration {
 
 fn is_retriable_llm_error(error: &anyhow::Error) -> bool {
     for cause in error.chain() {
+        if let Some(provider_error) = cause.downcast_ref::<rig::ProviderError>() {
+            return provider_error.is_retryable();
+        }
         if let Some(reqwest_error) = cause.downcast_ref::<reqwest::Error>() {
             if reqwest_error.is_timeout() || reqwest_error.is_connect() {
                 return true;

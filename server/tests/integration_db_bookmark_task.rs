@@ -309,8 +309,8 @@ async fn test_search_by_date_range() -> anyhow::Result<()> {
     let url1 = Url::parse("https://example.com/old")?;
     bookmark_task::create(&db.pool, user_id, url1, vec![]).await?;
 
-    // Note: In real tests, you might need to manipulate created_at in the database
-    // For this test, we'll use the current time as reference
+    // Note: In real tests, you might need to manipulate created_at in the
+    // database For this test, we'll use the current time as reference
 
     // Search for tasks created after a specific time
     let search_from = BookmarkTaskSearchRequest {
@@ -318,7 +318,7 @@ async fn test_search_by_date_range() -> anyhow::Result<()> {
         ..Default::default()
     };
     let result_from = bookmark_task::search(&db.pool, user_id, &search_from).await?;
-    assert!(result_from.tasks.len() > 0);
+    assert!(!result_from.tasks.is_empty());
 
     // Search for tasks created before a future time
     let search_to = BookmarkTaskSearchRequest {
@@ -326,7 +326,7 @@ async fn test_search_by_date_range() -> anyhow::Result<()> {
         ..Default::default()
     };
     let result_to = bookmark_task::search(&db.pool, user_id, &search_to).await?;
-    assert!(result_to.tasks.len() > 0);
+    assert!(!result_to.tasks.is_empty());
 
     // Search with both from and to (window)
     let search_window = BookmarkTaskSearchRequest {
@@ -335,7 +335,7 @@ async fn test_search_by_date_range() -> anyhow::Result<()> {
         ..Default::default()
     };
     let result_window = bookmark_task::search(&db.pool, user_id, &search_window).await?;
-    assert!(result_window.tasks.len() > 0);
+    assert!(!result_window.tasks.is_empty());
 
     Ok(())
 }
@@ -485,8 +485,8 @@ async fn test_concurrent_peek() -> anyhow::Result<()> {
     let result1 = handle1.await??;
     let result2 = handle2.await??;
 
-    // Verify no task appears in both results (FOR UPDATE SKIP LOCKED should prevent
-    // this)
+    // Verify no task appears in both results (FOR UPDATE SKIP LOCKED should
+    // prevent this)
     let ids1: Vec<Uuid> = result1.iter().map(|t| t.task_id).collect();
     let ids2: Vec<Uuid> = result2.iter().map(|t| t.task_id).collect();
 

@@ -11,7 +11,7 @@ name = "bookmark-hub"
 
 [workspace.dependencies]
 anyhow = "1"
-base64-url = "3"
+base64-url = "4"
 chrono = { version = "0.4", features = ["serde"] }
 hex = "0.4"
 serde = { version = "1", features = ["derive"] }
@@ -21,5 +21,5 @@ strum = "0.28"
 strum_macros = "0.28"
 thiserror = "2"
 url = { version = "2.5", features = ["serde"] }
-uuid = { version = "1.10", features = ["serde", "v4", "js"] }
+uuid = { version = "1.29", features = ["serde", "v4", "js"] }
 secrecy = { version = "0.10", features = ["serde"] }

@@ -203,7 +203,7 @@ pub fn home(props: &Props) -> Html {
                         Err(error) => {
                             log::error!(
                                 "Failed to fetch bookmark for route, bookmark_id={}, error={error}",
-                                &bookmark_id
+                                bookmark_id
                             );
                             if *route_handle
                                 == (AppRoute::Bookmark {
@@ -347,7 +347,7 @@ pub fn home(props: &Props) -> Html {
                         Err(error) => {
                             log::error!(
                                 "Fail to set tags to bookmark={}, error={error}",
-                                &bookmark.bookmark_id
+                                bookmark.bookmark_id
                             );
                         }
                     }
@@ -373,12 +373,12 @@ pub fn home(props: &Props) -> Html {
                 spawn_local(async move {
                     match bookmarks_api::delete_bookmark(&token, &bookmark.bookmark_id).await {
                         Ok(true) => {
-                            log::info!("Bookmark deleted, id={}", &bookmark.bookmark_id);
+                            log::info!("Bookmark deleted, id={}", bookmark.bookmark_id);
                             if router::current_entry_was_pushed() {
                                 if let Err(error) = router::back() {
                                     log::error!(
                                         "Failed to go back after delete, bookmark_id={}, error={error:?}",
-                                        &bookmark.bookmark_id
+                                        bookmark.bookmark_id
                                     );
                                 }
                             } else {
@@ -386,7 +386,7 @@ pub fn home(props: &Props) -> Html {
                                 if let Err(error) = router::replace_as_direct(&fallback) {
                                     log::error!(
                                         "Failed to replace route after delete, bookmark_id={}, error={error:?}",
-                                        &bookmark.bookmark_id
+                                        bookmark.bookmark_id
                                     );
                                 } else {
                                     route_handle.set(fallback);
@@ -396,13 +396,13 @@ pub fn home(props: &Props) -> Html {
                         Ok(false) => {
                             log::warn!(
                                 "Bookmark already missing during delete, id={}",
-                                &bookmark.bookmark_id
+                                bookmark.bookmark_id
                             );
                         }
                         Err(error) => {
                             log::error!(
                                 "Failed to delete bookmark={}, error={error}",
-                                &bookmark.bookmark_id
+                                bookmark.bookmark_id
                             );
                         }
                     }
