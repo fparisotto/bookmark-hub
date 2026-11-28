@@ -5,7 +5,7 @@ use tracing::{debug, info};
 use uuid::Uuid;
 
 use super::PgPool;
-use crate::db::bookmark::{AiGenerationStatus, BookmarkGenerationCandidate};
+use crate::db::bookmark::{AiGenerationStatus, BookmarkGenerationCandidate, RowBookmark};
 use crate::error::{Error, Result};
 
 const MAX_FAILURE_REASON_LEN: usize = 2048;
@@ -27,35 +27,6 @@ pub struct BookmarkAiChunk {
     pub pipeline_version: i32,
     pub summary: String,
     pub tags: Vec<String>,
-}
-
-#[derive(Debug, Clone, FromRow)]
-struct RowBookmark {
-    bookmark_id: String,
-    user_id: Uuid,
-    url: String,
-    domain: String,
-    title: String,
-    tags: Option<Vec<String>>,
-    summary: Option<String>,
-    created_at: DateTime<Utc>,
-    updated_at: Option<DateTime<Utc>>,
-}
-
-impl From<RowBookmark> for Bookmark {
-    fn from(value: RowBookmark) -> Self {
-        Self {
-            bookmark_id: value.bookmark_id,
-            user_id: value.user_id,
-            url: value.url,
-            domain: value.domain,
-            title: value.title,
-            tags: value.tags,
-            summary: value.summary,
-            created_at: value.created_at,
-            updated_at: value.updated_at,
-        }
-    }
 }
 
 fn truncate_fail_reason(fail_reason: &str) -> String {
