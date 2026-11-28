@@ -10,6 +10,7 @@ pub use operations::*;
 pub use provider::build_llm_client;
 use rand::RngExt;
 use reqwest::StatusCode;
+use rig::completion::{CompletionRequest, CompletionResponse};
 use rig::operation::{Completion, Embedding};
 use rig::DynModel;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -98,12 +99,15 @@ impl LlmLimiter {
         }
     }
 
+    /// Background work takes its `background` permit before a `total`
+    /// permit, so work that waits for a background slot holds no slot that
+    /// interactive work can use.
     async fn acquire(&self, class: LlmWorkClass, kind: LlmRequestKind) -> Result<RequestPermit> {
-        let total = self.total.clone().acquire_owned().await?;
         let background = match class {
             LlmWorkClass::Interactive => None,
             LlmWorkClass::Background => Some(self.background.clone().acquire_owned().await?),
         };
+        let total = self.total.clone().acquire_owned().await?;
 
         match (class, kind) {
             (LlmWorkClass::Interactive, LlmRequestKind::Text) => {
@@ -132,6 +136,8 @@ impl LlmLimiter {
 pub struct LlmClient {
     pub text_model: String,
     text: DynModel<Completion>,
+    pub chat_model: String,
+    chat: DynModel<Completion>,
     pub embedding_provider: String,
     pub embedding_model: String,
     pub embedding_ndims: usize,
@@ -141,6 +147,20 @@ pub struct LlmClient {
 }
 
 impl LlmClient {
+    /// One call to the chat model, in the interactive class.
+    pub async fn chat_completion(&self, request: CompletionRequest) -> Result<CompletionResponse> {
+        self.run_with_retry(
+            LlmWorkClass::Interactive,
+            LlmRequestKind::Text,
+            "chat",
+            || {
+                let call = self.chat.call(request.clone());
+                async move { Ok(call.await?) }
+            },
+        )
+        .await
+    }
+
     pub(crate) async fn run_with_retry<T, F, Fut>(
         &self,
         class: LlmWorkClass,
@@ -217,4 +237,44 @@ fn is_retriable_llm_error(error: &anyhow::Error) -> bool {
         || message.contains("connection reset")
         || message.contains("temporarily unavailable")
         || message.contains("server error")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn background_work_that_waits_leaves_a_slot_for_interactive_work() {
+        let limiter = Arc::new(LlmLimiter {
+            total: Arc::new(Semaphore::new(2)),
+            background: Arc::new(Semaphore::new(1)),
+            text_interactive: RateGate::new(None),
+            text_background: RateGate::new(None),
+            embed_interactive: RateGate::new(None),
+            embed_background: RateGate::new(None),
+        });
+
+        let _running = limiter
+            .acquire(LlmWorkClass::Background, LlmRequestKind::Text)
+            .await
+            .unwrap();
+        let waiting = tokio::spawn({
+            let limiter = limiter.clone();
+            async move {
+                limiter
+                    .acquire(LlmWorkClass::Background, LlmRequestKind::Text)
+                    .await
+                    .map(drop)
+            }
+        });
+        tokio::task::yield_now().await;
+
+        let interactive = tokio::time::timeout(
+            Duration::from_secs(1),
+            limiter.acquire(LlmWorkClass::Interactive, LlmRequestKind::Text),
+        )
+        .await;
+        assert!(interactive.is_ok(), "interactive work got no slot");
+        waiting.abort();
+    }
 }

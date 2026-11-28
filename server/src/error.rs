@@ -35,6 +35,8 @@ pub enum Error {
     ConstraintViolation { constraint: String, message: String },
     #[error("internal_server_error")]
     Anyhow(#[from] anyhow::Error),
+    #[error("conflict")]
+    Conflict { message: String },
     #[error("too_many_requests")]
     TooManyRequests { retry_after_secs: u64 },
     #[error("wrong_credentials")]
@@ -102,6 +104,7 @@ impl Error {
             Error::Anyhow(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Error::Argon2 { .. } => StatusCode::INTERNAL_SERVER_ERROR,
             Error::BadRequest { .. } => StatusCode::BAD_REQUEST,
+            Error::Conflict { .. } => StatusCode::CONFLICT,
             Error::ConstraintViolation { .. } => StatusCode::BAD_REQUEST,
             Error::DatabaseError(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Error::DatabasePool(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -153,6 +156,10 @@ impl IntoResponse for Error {
                     self.to_string(),
                 );
                 return t.into_response();
+            }
+            Self::Conflict { ref message } => {
+                debug!(message = %message, "Conflict");
+                return (StatusCode::CONFLICT, message.clone()).into_response();
             }
             Self::Forbidden => {
                 warn!("Forbidden access attempt");

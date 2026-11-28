@@ -11,6 +11,7 @@ use self::db::PgPool;
 
 pub mod auth_rate_limit;
 pub mod bookmark_identity;
+pub mod chat;
 pub mod chrome_client;
 pub mod daemon;
 pub mod db;
@@ -18,9 +19,9 @@ pub mod endpoints;
 pub mod error;
 pub mod llm;
 pub mod mcp;
-pub mod rag;
 pub mod readability;
 pub mod tokenizer;
+pub mod tools;
 
 pub const TEXT_AI_PIPELINE_VERSION: i32 = 1;
 pub const EMBEDDING_PIPELINE_VERSION: i32 = 1;
@@ -32,6 +33,7 @@ pub struct AppContext {
     pub auth_rate_limiter: Arc<auth_rate_limit::AuthRateLimiter>,
     pub tx_new_task: tokio::sync::watch::Sender<()>,
     pub llm_client: Option<llm::LlmClient>,
+    pub web: Arc<tools::WebTools>,
 }
 
 #[derive(Parser, Clone, Debug)]
@@ -73,6 +75,22 @@ pub struct Config {
 
     #[arg(long, env = "APP_DATA_DIR")]
     pub data_dir: PathBuf,
+
+    /// SearXNG base URL. It enables the `web_search` tool of the chat.
+    #[arg(long, env = "SEARXNG_URL")]
+    pub searxng_url: Option<Url>,
+
+    /// Crawl4AI base URL. It enables the `web_fetch` tool of the chat.
+    #[arg(long, env = "CRAWL4AI_URL")]
+    pub crawl4ai_url: Option<Url>,
+
+    /// Bearer token for Crawl4AI.
+    #[arg(long, env = "CRAWL4AI_API_TOKEN")]
+    pub crawl4ai_api_token: Option<SecretString>,
+
+    /// Maximum number of model calls in one chat turn.
+    #[arg(long, env = "CHAT_MAX_STEPS", default_value = "12", value_parser = clap::value_parser!(u32).range(1..))]
+    pub chat_max_steps: u32,
 }
 
 #[derive(Debug, Clone, Args)]
@@ -87,6 +105,10 @@ pub struct LlmParams {
 
     #[arg(long, env = "LLM_TEXT_MODEL")]
     pub llm_text_model: Option<String>,
+
+    /// Model of the chat harness (defaults to LLM_TEXT_MODEL if unset)
+    #[arg(long, env = "LLM_CHAT_MODEL")]
+    pub llm_chat_model: Option<String>,
 
     #[arg(long, env = "LLM_EMBEDDING_MODEL")]
     pub llm_embedding_model: Option<String>,

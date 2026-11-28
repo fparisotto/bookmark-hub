@@ -54,6 +54,7 @@ async fn main() -> anyhow::Result<()> {
     if let Some(ref client) = llm_client {
         debug!(
             text_model = %client.text_model,
+            chat_model = %client.chat_model,
             embedding_provider = %client.embedding_provider,
             embedding_model = %client.embedding_model,
             embedding_ndims = %client.embedding_ndims,
@@ -73,6 +74,14 @@ async fn main() -> anyhow::Result<()> {
             dimensions: client.embedding_ndims,
         };
         db::reconcile_embedding_profile(&pool, &profile).await?;
+    }
+
+    let failed_turns = db::chat::fail_running_sessions(&pool).await?;
+    if failed_turns > 0 {
+        warn!(
+            failed_turns,
+            "Chat turns that ran at the last stop are marked as failed"
+        );
     }
 
     info!("Database initialization complete");
@@ -163,7 +172,13 @@ async fn setup_app(
         )),
         tx_new_task: tx,
         llm_client,
+        web: Arc::new(server::tools::WebTools::from_config(config)?),
     };
+    info!(
+        web_search = app_state.web.search_enabled(),
+        web_fetch = app_state.web.fetch_enabled(),
+        "Web tools of the chat"
+    );
 
     // The SPA routes by URL path, so a path that is not a file gets the app
     // shell.

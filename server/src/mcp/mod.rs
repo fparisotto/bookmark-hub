@@ -13,7 +13,6 @@ use crate::endpoints::decode_token;
 use crate::AppContext;
 
 mod server;
-mod tools;
 
 use server::BookmarkMcpServer;
 

@@ -1,4 +1,5 @@
 use url::form_urlencoded;
+use uuid::Uuid;
 use wasm_bindgen::JsValue;
 use web_sys::History;
 use yew::MouseEvent;
@@ -6,19 +7,17 @@ use yew::MouseEvent;
 const HISTORY_STATE_DIRECT: &str = "bookmark-hub:direct";
 const HISTORY_STATE_PUSHED: &str = "bookmark-hub:pushed";
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum RagTab {
-    #[allow(dead_code)]
-    Search,
-    History,
-}
-
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum AppRoute {
     Search(SearchRouteState),
-    Bookmark { bookmark_id: String },
+    Bookmark {
+        bookmark_id: String,
+    },
     Tasks,
-    RAG { tab: Option<RagTab> },
+    /// The chat page, with the open session when the URL names one.
+    Chat {
+        session_id: Option<Uuid>,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -26,7 +25,7 @@ pub enum RouteKind {
     Search,
     Bookmark,
     Tasks,
-    RAG,
+    Chat,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -82,7 +81,7 @@ impl AppRoute {
             Self::Search(_) => RouteKind::Search,
             Self::Bookmark { .. } => RouteKind::Bookmark,
             Self::Tasks => RouteKind::Tasks,
-            Self::RAG { .. } => RouteKind::RAG,
+            Self::Chat { .. } => RouteKind::Chat,
         }
     }
 }
@@ -110,10 +109,9 @@ pub fn href(route: &AppRoute) -> String {
         }
         AppRoute::Bookmark { bookmark_id } => format!("/bookmarks/{bookmark_id}"),
         AppRoute::Tasks => "/tasks".to_string(),
-        AppRoute::RAG { tab } => match tab {
-            Some(RagTab::History) => "/rag?tab=history".to_string(),
-            Some(RagTab::Search) => "/rag?tab=search".to_string(),
-            None => "/rag".to_string(),
+        AppRoute::Chat { session_id } => match session_id {
+            Some(session_id) => format!("/chat/{session_id}"),
+            None => "/chat".to_string(),
         },
     }
 }
@@ -208,16 +206,23 @@ fn current_entry_state() -> Option<HistoryEntryState> {
     }
 }
 
+/// The route of a link inside the app, for an `href` that starts with `/`.
+pub fn parse_href(href: &str) -> AppRoute {
+    let (path, search) = match href.split_once('?') {
+        Some((path, search)) => (path, format!("?{search}")),
+        None => (href, String::new()),
+    };
+    parse_path_and_search(path, &search).route
+}
+
 fn parse_path_and_search(pathname: &str, search: &str) -> ParsedRoute {
     let path = normalize_path(pathname);
     let route = match path.as_str() {
         "/" => AppRoute::Search(parse_search_state(search)),
         "/tasks" => AppRoute::Tasks,
-        "/rag" => AppRoute::RAG {
-            tab: parse_rag_tab(search),
-        },
-        "/rag/history" => AppRoute::RAG {
-            tab: Some(RagTab::History),
+        "/chat" => AppRoute::Chat { session_id: None },
+        _ if path.starts_with("/chat/") => AppRoute::Chat {
+            session_id: path.trim_start_matches("/chat/").parse().ok(),
         },
         _ if path.starts_with("/bookmarks/") => {
             let bookmark_id = path.trim_start_matches("/bookmarks/").to_string();
@@ -264,19 +269,6 @@ fn parse_search_state(search: &str) -> SearchRouteState {
     }
 
     SearchRouteState::new(query, tags, page)
-}
-
-fn parse_rag_tab(search: &str) -> Option<RagTab> {
-    for (key, value) in form_urlencoded::parse(search.trim_start_matches('?').as_bytes()) {
-        if key.as_ref() == "tab" {
-            return match value.as_ref() {
-                "history" => Some(RagTab::History),
-                "search" => Some(RagTab::Search),
-                _ => None,
-            };
-        }
-    }
-    None
 }
 
 fn normalize_path(pathname: &str) -> String {
@@ -340,6 +332,41 @@ mod tests {
             }
         );
         assert!(!parsed.needs_canonical_url);
+    }
+
+    #[test]
+    fn parses_chat_routes() {
+        let parsed = parse_path_and_search("/chat", "");
+        assert_eq!(parsed.route, AppRoute::Chat { session_id: None });
+        assert!(!parsed.needs_canonical_url);
+
+        let id = "beb2e312-27e6-4260-9e8e-74332be24b68";
+        let parsed = parse_path_and_search(&format!("/chat/{id}"), "");
+        assert_eq!(
+            parsed.route,
+            AppRoute::Chat {
+                session_id: Some(id.parse().unwrap())
+            }
+        );
+        assert!(!parsed.needs_canonical_url);
+
+        let parsed = parse_path_and_search("/chat/not-an-id", "");
+        assert_eq!(parsed.route, AppRoute::Chat { session_id: None });
+        assert!(parsed.needs_canonical_url);
+    }
+
+    #[test]
+    fn parses_a_link_inside_the_app() {
+        assert_eq!(
+            super::parse_href("/bookmarks/abc123"),
+            AppRoute::Bookmark {
+                bookmark_id: "abc123".to_string()
+            }
+        );
+        assert_eq!(
+            super::parse_href("/?q=rust"),
+            AppRoute::Search(SearchRouteState::new("rust", vec![], 1))
+        );
     }
 
     #[test]

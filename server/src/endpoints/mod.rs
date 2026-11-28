@@ -16,7 +16,7 @@ use crate::{db, AppContext, Config};
 mod auth;
 pub(crate) mod bookmark;
 mod bookmark_task;
-mod rag;
+mod chat;
 mod search;
 mod static_content;
 
@@ -45,7 +45,7 @@ pub fn routers_v1() -> Router {
         .merge(bookmark::routes())
         .merge(search::routes())
         .merge(bookmark_task::routes())
-        .nest("/rag", rag::routes())
+        .nest("/chat", chat::routes())
 }
 
 impl<S> FromRequestParts<S> for Claim

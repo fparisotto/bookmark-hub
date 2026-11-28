@@ -49,6 +49,10 @@ pub async fn build_llm_client(params: &LlmParams) -> Result<Option<LlmClient>> {
     };
 
     let text = build_text_model(params, &text_model)?;
+    let (chat_model, chat) = match &params.llm_chat_model {
+        Some(model) => (model.clone(), build_text_model(params, model)?),
+        None => (text_model.clone(), text.clone()),
+    };
     let limiter = std::sync::Arc::new(super::LlmLimiter::new(params));
 
     let emb_provider = params
@@ -71,6 +75,8 @@ pub async fn build_llm_client(params: &LlmParams) -> Result<Option<LlmClient>> {
     Ok(Some(LlmClient {
         text_model,
         text,
+        chat_model,
+        chat,
         embedding_provider: emb_provider.to_string(),
         embedding_model,
         embedding_ndims,

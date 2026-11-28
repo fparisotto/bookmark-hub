@@ -6,13 +6,14 @@ A self-hosted bookmark management application that helps you organize, search, a
 
 - **Offline-First**: Store and manage bookmarks entirely on your own infrastructure
 - **AI-Powered Organization**: Automatic tagging and summarization with multi-provider LLM support (Ollama, OpenAI, Anthropic, Gemini, OpenRouter)
-- **RAG-Enhanced Search**: Intelligent search using Retrieval-Augmented Generation to find relevant bookmarks based on semantic similarity
+- **Semantic Search**: Find bookmarks by meaning through vector embeddings
+- **Chat**: Ask questions in a chat; a model searches and reads your bookmarks through read-only tools and names its sources (REST API under `/api/v1/chat`)
 - **Full-Text Search**: Search through bookmark titles, URLs, content, and AI-generated summaries
 - **Tag Management**: Organize bookmarks with manual and AI-suggested tags
 - **Content Extraction**: Automatically extract and store readable content from web pages
 - **Modern Web Interface**: Responsive WebAssembly-based frontend built with Yew
 - **REST API**: Complete API for programmatic access and integrations
-- **MCP Server**: Expose bookmarks, search, tagging, and RAG to AI clients over the Model Context Protocol (Streamable HTTP transport, bearer-token auth)
+- **MCP Server**: Expose bookmarks, keyword and semantic search, and tagging to AI clients over the Model Context Protocol (Streamable HTTP transport, bearer-token auth)
 - **CLI Tools**: Command-line interface for batch operations and automation
 
 ## How to Run
@@ -53,6 +54,17 @@ This configuration:
 - Uses `pgvector/pgvector:pg17` for vector embedding storage
 - Uses default Ollama models for AI features
 
+#### Cloud models through OpenRouter
+
+To run without a local model server, use the OpenRouter compose file. It needs an [OpenRouter](https://openrouter.ai/) API key:
+
+```bash
+$ just build-container
+$ OPENROUTER_API_KEY=your_key docker compose -f docker-compose.openrouter.yml up
+```
+
+This configuration uses `deepseek/deepseek-v4.1-flash` for tagging, summaries and chat, and `google/gemini-embedding-001` for embeddings. It also starts SearXNG and Crawl4AI, so the chat has the `web_search` and `web_fetch` tools.
+
 ### Development Setup
 
 For local development with hot reloading:
@@ -91,10 +103,17 @@ export PG_PORT=5432
 export PG_USER=your_user
 export PG_PASSWORD=your_password
 export PG_DATABASE=bookmark_hub
+export PG_MAX_CONNECTIONS=5
 
 # Application
 export HMAC_KEY=your_secret_key
 export APP_DATA_DIR=/path/to/data
+
+# Optional: listen address (default [::]:3000)
+export APP_BIND=127.0.0.1:3000
+
+# Optional: allowed CORS origin, or * for any origin
+export APP_CORS_ALLOW_ORIGIN=https://bookmarks.example.com
 
 # Optional: refuse new accounts (set it after you create yours)
 export APP_DISABLE_SIGNUP=true
@@ -106,7 +125,7 @@ export CHROME_PORT=3001
 
 #### LLM Provider Configuration
 
-AI features (tagging, summarization, embeddings, RAG) are disabled when `LLM_TEXT_MODEL` is not set. To enable them, configure a provider:
+AI features (tagging, summarization, embeddings, chat) are disabled when `LLM_TEXT_MODEL` is not set. To enable them, configure a provider:
 
 **Ollama (local, default):**
 ```bash
@@ -157,7 +176,7 @@ export LLM_EMBEDDING_DIMENSION=1536
 ```bash
 export LLM_PROVIDER=openrouter
 export OPENROUTER_API_KEY=sk-or-...
-export LLM_TEXT_MODEL=google/gemini-3.1-flash-lite
+export LLM_TEXT_MODEL=deepseek/deepseek-v4.1-flash
 export LLM_EMBEDDING_MODEL=google/gemini-embedding-001
 export LLM_EMBEDDING_DIMENSION=1536
 ```
@@ -175,6 +194,11 @@ Embeddings use `AI_EMBED_CHUNK_SIZE=2000` and `AI_EMBED_CHUNK_OVERLAP=200` by de
 |---|---|---|
 | `LLM_PROVIDER` | `ollama` | Text completion provider |
 | `LLM_TEXT_MODEL` | _(none, disables AI)_ | Model for text tasks |
+| `LLM_CHAT_MODEL` | _(falls back to LLM_TEXT_MODEL)_ | Model of the chat. It must accept tool calls |
+| `CHAT_MAX_STEPS` | `12` | Maximum number of model calls in one chat turn |
+| `SEARXNG_URL` | _(unset)_ | Base URL of a [SearXNG](https://github.com/searxng/searxng) instance with the `json` format enabled. It gives the chat the `web_search` tool |
+| `CRAWL4AI_URL` | _(unset)_ | Base URL of a [Crawl4AI](https://github.com/unclecode/crawl4ai) server (checked with 0.9.6). It gives the chat the `web_fetch` tool |
+| `CRAWL4AI_API_TOKEN` | _(none)_ | Bearer token for Crawl4AI |
 | `LLM_EMBEDDING_PROVIDER` | _(falls back to LLM_PROVIDER)_ | Embedding provider |
 | `LLM_EMBEDDING_MODEL` | _(falls back to LLM_TEXT_MODEL)_ | Model for embeddings |
 | `LLM_EMBEDDING_DIMENSION` | _(auto-detected)_ | Optional embedding vector dimension override |
@@ -227,9 +251,14 @@ $ hurl --verbose --test test.hurl
 - **Frontend**: Yew WebAssembly application for modern web experience  
 - **Database**: PostgreSQL for reliable data storage with vector embeddings
 - **AI Integration**: Multi-provider LLM support via [rig-core](https://github.com/0xPlaygrounds/rig) (Ollama, OpenAI, Anthropic, Gemini, OpenRouter)
-- **RAG System**: Vector similarity search using embeddings for intelligent bookmark discovery
+- **Chat Harness**: A tool-calling loop on the server. The chat model gets the read-only tools `search_bookmarks`, `semantic_search`, `get_bookmark`, `read_bookmark` and `list_tags`. Each message is stored, and the client polls for new messages. `web_search` and `web_fetch` exist only when `SEARXNG_URL` and `CRAWL4AI_URL` are set; the two are independent
+- **Embeddings**: A background daemon splits each bookmark into chunks and stores their vectors in pgvector; `semantic_search` reads them
 - **Content Processing**: dom_smoothie for web page content extraction
 - **Browser Automation**: Browserless Chrome for reliable web page rendering and content extraction
+
+### Chat and untrusted text
+
+The chat model reads bookmark text and, with the web tools, web pages. Both are untrusted input: a page can hold text that tells the model what to do (prompt injection). The chat tools only read, so a page cannot change or delete bookmarks. With `web_fetch` enabled, a page can still make the model request a URL that carries bookmark text to another server. The controls are: the web tools are off unless you set their URLs, the system prompt marks tool output as data, and the chat page shows each tool call with its arguments. `web_fetch` sends the URL to Crawl4AI and never requests it from the bookmark-hub server; keep the SSRF protection of Crawl4AI on (`CRAWL4AI_ALLOW_INTERNAL_URLS` unset).
 
 ## Model Context Protocol (MCP)
 
@@ -247,6 +276,7 @@ Available tools:
 |---|---|
 | `list_bookmarks` | List all bookmarks for the user, newest first |
 | `get_bookmark` | Fetch a single bookmark by id |
+| `read_bookmark` | Read the stored text of a bookmark, in pages of up to 8000 characters |
 | `create_bookmark` | Queue a URL for ingestion; optional initial tags |
 | `delete_bookmark` | Delete a bookmark by id (and its static files) |
 | `list_tags` | List the user's tags with usage counts |
@@ -254,11 +284,10 @@ Available tools:
 | `set_tags` | Replace a bookmark's tags |
 | `append_tags` | Add tags to a bookmark, preserving existing ones |
 | `search_bookmarks` | Full-text + tag-filter search |
+| `semantic_search` | Search bookmark text by meaning, through the embeddings (requires an LLM provider) |
 | `list_tasks` | Paginated list of ingestion tasks (pending/done/fail) |
-| `rag_query` | Ask a question answered from your bookmark content (requires an LLM provider) |
-| `rag_history` | List past RAG question/answer sessions |
 
-RAG tools (`rag_query`, `rag_history`) are only useful when an LLM provider is configured (see [LLM Provider Configuration](#llm-provider-configuration)).
+`semantic_search` is only useful when an LLM provider is configured (see [LLM Provider Configuration](#llm-provider-configuration)).
 
 ### Connecting a client
 

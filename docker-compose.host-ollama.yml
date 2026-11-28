@@ -12,6 +12,9 @@ services:
       RUST_LOG: info
       APP_BIND: "[::]:3000"
       APP_DATA_DIR: /data
+      # Cache of the tokenizer download. The image sets no HOME, and the
+      # tokenizer library needs a cache directory.
+      HF_HOME: /data/hf-cache
       HMAC_KEY: test-hmac-key-for-local-development-only
       PG_HOST: localhost
       PG_PORT: 5432
@@ -23,6 +26,12 @@ services:
       OLLAMA_URL: http://localhost:11434
       LLM_TEXT_MODEL: qwen3.5:4b
       LLM_EMBEDDING_MODEL: qwen3-embedding:0.6b
+      # Chat: the model of the chat, when it differs from LLM_TEXT_MODEL.
+      # LLM_CHAT_MODEL: <a model that accepts tool calls>
+      # Chat web tools: each one exists only when its URL is set.
+      # SEARXNG_URL: http://searxng:8080
+      # CRAWL4AI_URL: http://crawl4ai:11235
+      # CRAWL4AI_API_TOKEN: <token>
       LLM_EMBEDDING_DIMENSION: "1024"
       AI_TEXT_CHUNK_SIZE: "1000"
       AI_TEXT_CHUNK_OVERLAP: "100"

@@ -11,8 +11,8 @@ use crate::{PgParams, EMBEDDING_PIPELINE_VERSION};
 pub mod ai;
 pub mod bookmark;
 pub mod bookmark_task;
+pub mod chat;
 pub mod chunks;
-pub mod rag;
 pub mod search;
 pub mod user;
 
@@ -41,7 +41,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;";
 
-const SCHEMAS: [(i32, &str); 10] = [
+const SCHEMAS: [(i32, &str); 12] = [
     (
         1,
         include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/schema/1_unified.sql")),
@@ -107,6 +107,17 @@ const SCHEMAS: [(i32, &str); 10] = [
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/schema/10_single_text_ai_status.sql"
+        )),
+    ),
+    (
+        11,
+        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/schema/11_chat.sql")),
+    ),
+    (
+        12,
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/schema/12_drop_rag_session.sql"
         )),
     ),
 ];

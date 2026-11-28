@@ -20,8 +20,9 @@ Rust workspace (`server`, `cli`, `spa`, `shared`). Nix flake provides the toolch
 ## MCP server
 - Mounted at `POST /mcp`; Streamable HTTP transport, protocol version `2025-11-25`.
 - Auth is the same `Bearer <jwt>` used by the REST API (decoded with `AppContext.config.hmac_key`); the resulting `Claim` and `AppContext` are read from request extensions in each tool handler via `auth_ctx`.
-- Tools (see `server/src/mcp/server.rs`): `list_bookmarks`, `get_bookmark`, `create_bookmark`, `delete_bookmark`, `list_tags`, `get_bookmarks_by_tag`, `set_tags`, `append_tags`, `search_bookmarks`, `list_tasks`, `rag_query`, `rag_history`.
-- `rag_query` / `rag_history` require an LLM provider; the others work without AI configured.
+- Tools (see `server/src/mcp/server.rs`): `list_bookmarks`, `get_bookmark`, `create_bookmark`, `delete_bookmark`, `list_tags`, `get_bookmarks_by_tag`, `set_tags`, `append_tags`, `search_bookmarks`, `semantic_search`, `read_bookmark`, `list_tasks`.
+- `semantic_search` requires an LLM provider; the others work without AI configured.
+- The tool functions and their `JsonSchema` params live in `server/src/tools/`; the MCP handlers are thin wrappers. `tools::harness_tools` lists the read-only subset for the chat harness, plus `web_search` (`SEARXNG_URL`) and `web_fetch` (`CRAWL4AI_URL`) when their service URL is set. The web tools (`server/src/tools/web.rs`) are not in MCP. A tool that is not enabled is in no model request and in no system prompt; never register a tool that answers "not enabled".
 - `Claim` was made `Clone` so it can be stashed in request extensions by the auth middleware.
 - Session management is `LocalSessionManager`: MCP sessions live in memory and a restart drops them.
 
@@ -29,9 +30,10 @@ Rust workspace (`server`, `cli`, `spa`, `shared`). Nix flake provides the toolch
 - `server`: Axum API + background daemons. DB layer in `server/src/db/`, handlers in `server/src/endpoints/`. Uses `deadpool-postgres`, `pgvector`, `rig-core` for LLM providers, `headless_chrome`/Browserless for content extraction.
 - `spa`: Yew WASM app built with Trunk; output goes to `spa/dist`, which the server serves from the path in `SPA_DIST` at **compile time** (the flake sets it; the devShell uses `spa/dist`). Paths that are not files get `index.html`.
 - `shared`: types shared between crates; depend on it via `path = "../shared"`.
-- SQL migrations are numbered files in `server/schema/` (currently `1_*` through `10_*`). Add new ones with the next sequential prefix; do not edit applied migrations.
-- AI features (tagging, summarization, embeddings, RAG) are **disabled unless `LLM_TEXT_MODEL` is set**. Provider is `ollama` by default; cloud providers need their respective `*_API_KEY`. See README for the full env matrix.
-- `mcp`: optional MCP server (`server/src/mcp/`) exposed at `POST /mcp` via the rmcp Streamable HTTP transport (`rmcp` crate). Reuses the REST `Claim` JWT for bearer auth (`mcp::mcp_bearer_auth`) and the same `AppContext` for DB access. Tools live in `server/src/mcp/server.rs` (`#[tool_router]` impl) and `tools.rs` (JsonSchema params). Mounted in `main.rs` via `.merge(mcp::router())`.
+- SQL migrations are numbered files in `server/schema/` (currently `1_*` through `12_*`). Add new ones with the next sequential prefix; do not edit applied migrations.
+- `chat`: the chat harness (`server/src/chat/`). `harness.rs` is the tool-calling loop, `history.rs` converts between `rig` messages and `chat_message` rows, and `endpoints/chat.rs` is the REST API under `/api/v1/chat`. A turn runs in a spawned task; the client polls `GET /chat/sessions/{id}/messages?after={seq}`. The loop sends each assistant message back exactly as the provider returned it (`chat_message.raw`), because reasoning models refuse a history without their reasoning data.
+- AI features (tagging, summarization, embeddings, chat) are **disabled unless `LLM_TEXT_MODEL` is set**. Provider is `ollama` by default; cloud providers need their respective `*_API_KEY`. See README for the full env matrix.
+- `mcp`: optional MCP server (`server/src/mcp/`) exposed at `POST /mcp` via the rmcp Streamable HTTP transport (`rmcp` crate). Reuses the REST `Claim` JWT for bearer auth (`mcp::mcp_bearer_auth`) and the same `AppContext` for DB access. Tool handlers live in `server/src/mcp/server.rs` (`#[tool_router]` impl) and call the functions in `server/src/tools/`. Mounted in `main.rs` via `.merge(mcp::router())`.
 
 ## Conventions
 - Conventional Commit prefixes (`fix:`, `chore:`, `feat:` …) with imperative summaries.
@@ -40,4 +42,4 @@ Rust workspace (`server`, `cli`, `spa`, `shared`). Nix flake provides the toolch
 - Do not commit real API keys or DB credentials.
 
 ## Container
-- `just build-container` builds the Nix Docker image and tags it `bookmark-hub:latest`. `docker-compose.yml` runs Postgres + Browserless Chrome + the server on `:3000`; `docker-compose.host-ollama.yml` uses host networking and `pgvector/pgvector:pg17` for embeddings.
+- `just build-container` builds the Nix Docker image and tags it `bookmark-hub:latest`. `docker-compose.yml` runs Postgres + Browserless Chrome + the server on `:3000`; `docker-compose.host-ollama.yml` uses host networking and `pgvector/pgvector:pg17` for embeddings. `docker-compose.openrouter.yml` uses OpenRouter models and needs `OPENROUTER_API_KEY`.

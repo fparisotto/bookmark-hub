@@ -418,17 +418,10 @@ pub fn home(props: &Props) -> Html {
             let route = match event {
                 RouteKind::Search => state_handle.current_search_route(),
                 RouteKind::Tasks => AppRoute::Tasks,
-                RouteKind::RAG => AppRoute::RAG { tab: None },
+                RouteKind::Chat => AppRoute::Chat { session_id: None },
                 RouteKind::Bookmark => return,
             };
             navigate_with_push.emit(route);
-        })
-    };
-
-    let on_rag_tab_change = {
-        let navigate_with_push = navigate_with_push.clone();
-        Callback::from(move |tab: Option<crate::router::RagTab>| {
-            navigate_with_push.emit(AppRoute::RAG { tab });
         })
     };
 
@@ -692,12 +685,12 @@ pub fn home(props: &Props) -> Html {
                 </>
             }
         }
-        AppRoute::RAG { tab } => {
+        AppRoute::Chat { session_id } => {
             html! {
-                <crate::pages::rag::RagPage
+                <crate::pages::chat::ChatPage
                     user_session={props.user_session.clone()}
-                    tab={*tab}
-                    on_tab_change={on_rag_tab_change.clone()} />
+                    session_id={*session_id}
+                    on_navigate={navigate_with_push.clone()} />
             }
         }
     };

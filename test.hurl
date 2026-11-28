@@ -114,10 +114,10 @@ Authorization: Bearer {{token}}
 HTTP/1.1 200
 [Asserts]
 jsonpath "$.tags" count == 4
-jsonpath "$.tags[?(@.tag=='rust')].count" includes 2
-jsonpath "$.tags[?(@.tag=='tokio')].count" includes 2
-jsonpath "$.tags[?(@.tag=='tracing')].count" includes 1
-jsonpath "$.tags[?(@.tag=='metrics')].count" includes 1
+jsonpath "$.tags[?(@.tag=='rust')].count" == 2
+jsonpath "$.tags[?(@.tag=='tokio')].count" == 2
+jsonpath "$.tags[?(@.tag=='tracing')].count" == 1
+jsonpath "$.tags[?(@.tag=='metrics')].count" == 1
 
 # get_bookmarks_by_tag
 GET http://localhost:3000/api/v1/tags/metrics
@@ -197,3 +197,28 @@ HTTP/1.1 201
 jsonpath "$.url" == "https://tailscale.com/blog/how-nat-traversal-works/"
 jsonpath "$.tags[*]" includes "network"
 jsonpath "$.tags[*]" includes "nat"
+
+# chat capabilities
+GET http://localhost:3000/api/v1/chat/capabilities
+Authorization: Bearer {{token}}
+HTTP/1.1 200
+[Asserts]
+jsonpath "$.enabled" isBoolean
+jsonpath "$.tools" isCollection
+
+# chat sessions of the user
+GET http://localhost:3000/api/v1/chat/sessions
+Authorization: Bearer {{token}}
+HTTP/1.1 200
+[Asserts]
+jsonpath "$.sessions" isCollection
+
+# messages of an unknown chat session
+GET http://localhost:3000/api/v1/chat/sessions/00000000-0000-0000-0000-000000000000/messages
+Authorization: Bearer {{token}}
+HTTP/1.1 404
+
+# delete an unknown chat session
+DELETE http://localhost:3000/api/v1/chat/sessions/00000000-0000-0000-0000-000000000000
+Authorization: Bearer {{token}}
+HTTP/1.1 404
