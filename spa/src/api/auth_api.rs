@@ -1,7 +1,7 @@
 use gloo_net::http::Request;
 use gloo_net::Error;
 use serde_json::json;
-use shared::{SignInResponse, UserProfileResponse};
+use shared::{SignInResponse, UserProfile};
 
 pub async fn login(username: String, password: String) -> Result<SignInResponse, Error> {
     const ENDPOINT: &str = "/api/v1/auth/sign-in";
@@ -19,13 +19,13 @@ pub async fn login(username: String, password: String) -> Result<SignInResponse,
     Ok(response)
 }
 
-pub async fn get_user_profile(token: String) -> Result<UserProfileResponse, Error> {
+pub async fn get_user_profile(token: String) -> Result<UserProfile, Error> {
     const ENDPOINT: &str = "/api/v1/auth/user-profile";
     let response = Request::get(ENDPOINT)
         .header("Authorization", &format!("Bearer {token}"))
         .send()
         .await?
-        .json::<UserProfileResponse>()
+        .json::<UserProfile>()
         .await?;
     log::info!("Api get user profile");
     Ok(response)

@@ -5,7 +5,7 @@ use strum_macros::{AsRefStr, EnumString};
 use url::Url;
 use uuid::Uuid;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UserProfile {
     pub user_id: Uuid,
     pub username: String,
@@ -37,12 +37,6 @@ pub struct SignInResponse {
     pub username: String,
     pub access_token: String,
     pub token_type: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct UserProfileResponse {
-    pub user_id: Uuid,
-    pub username: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -111,18 +105,13 @@ pub struct SearchResponse {
     pub total: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TagsResponse {
-    pub tags: Vec<TagCount>,
-}
-
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct TagCount {
     pub tag: String,
     pub count: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TagsWithCounters {
     pub tags: Vec<TagCount>,
 }
