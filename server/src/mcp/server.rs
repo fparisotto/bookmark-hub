@@ -9,7 +9,7 @@ use shared::{
     BookmarkTaskSearchRequest, BookmarkTaskStatus, Bookmarks, RagHistoryRequest, RagQueryRequest,
     SearchRequest, TagCount, TagFilter, TagOperation, TagsWithCounters,
 };
-use tracing::{error, info, warn};
+use tracing::warn;
 use url::Url;
 
 use super::tools::{
@@ -18,6 +18,7 @@ use super::tools::{
     SearchBookmarksParams, SetTagsParams,
 };
 use crate::db::{bookmark, bookmark_task, rag as rag_db, search as search_db};
+use crate::endpoints::bookmark::{delete_with_files, queue_bookmark};
 use crate::endpoints::Claim;
 use crate::error::Error as AppError;
 use crate::rag::RagEngine;
@@ -130,16 +131,9 @@ impl BookmarkMcpServer {
         let (claim, app_ctx) = auth_ctx(&ctx)?;
         let url = Url::parse(&params.url)
             .map_err(|e| McpError::invalid_params(format!("invalid url: {e}"), None))?;
-        let mut tags = params.tags.unwrap_or_default();
-        tags.retain(|t| !t.trim().is_empty());
-
-        let task = bookmark_task::create(&app_ctx.pool, claim.user_id, url.clone(), tags)
+        let task = queue_bookmark(app_ctx, claim.user_id, url, params.tags.unwrap_or_default())
             .await
             .map_err(map_err)?;
-        if let Err(err) = app_ctx.tx_new_task.send(()) {
-            error!(?err, "failed to notify ingestion daemon of new task");
-        }
-        info!(task_id = %task.task_id, url = %url, "bookmark task created via mcp");
         ok_json(&task)
     }
 
@@ -152,26 +146,11 @@ impl BookmarkMcpServer {
         Parameters(params): Parameters<DeleteBookmarkParams>,
     ) -> Result<CallToolResult, McpError> {
         let (claim, app_ctx) = auth_ctx(&ctx)?;
-        let deleted = bookmark::delete(&app_ctx.pool, claim.user_id, &params.bookmark_id)
+        let deleted = delete_with_files(app_ctx, claim.user_id, &params.bookmark_id)
             .await
             .map_err(map_err)?;
         if !deleted {
             return Err(McpError::resource_not_found("bookmark not found", None));
-        }
-        let static_dir = app_ctx
-            .config
-            .data_dir
-            .join(claim.user_id.to_string())
-            .join(&params.bookmark_id);
-        if static_dir.exists() {
-            if let Err(err) = tokio::fs::remove_dir_all(&static_dir).await {
-                error!(
-                    bookmark_id = %params.bookmark_id,
-                    path = ?static_dir,
-                    error = %err,
-                    "failed to remove static files for deleted bookmark"
-                );
-            }
         }
         ok_text("deleted")
     }

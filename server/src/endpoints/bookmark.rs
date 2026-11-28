@@ -7,6 +7,8 @@ use shared::{
     Bookmark, BookmarkTask, Bookmarks, NewBookmark, TagCount, TagOperation, Tags, TagsWithCounters,
 };
 use tracing::{debug, error, info};
+use url::Url;
+use uuid::Uuid;
 
 use super::Claim;
 use crate::db::{bookmark, bookmark_task};
@@ -108,33 +110,61 @@ async fn get_bookmark(
     }
 }
 
-#[debug_handler]
-async fn delete_bookmark(
-    claims: Claim,
-    Extension(app_context): Extension<AppContext>,
-    Path(id): Path<String>,
-) -> Result<StatusCode> {
-    info!(bookmark_id = %id, user_id = %claims.user_id, "Deleting bookmark");
-    let deleted = bookmark::delete(&app_context.pool, claims.user_id, &id).await?;
-    if !deleted {
-        return Err(Error::NotFound);
+/// Delete a bookmark and its saved files. Returns `false` when the user has
+/// no such bookmark. A failure to remove the files is logged only.
+pub(crate) async fn delete_with_files(
+    app_context: &AppContext,
+    user_id: Uuid,
+    bookmark_id: &str,
+) -> Result<bool> {
+    if !bookmark::delete(&app_context.pool, user_id, bookmark_id).await? {
+        return Ok(false);
     }
     let static_dir = app_context
         .config
         .data_dir
-        .join(claims.user_id.to_string())
-        .join(&id);
+        .join(user_id.to_string())
+        .join(bookmark_id);
     if static_dir.exists() {
         if let Err(err) = tokio::fs::remove_dir_all(&static_dir).await {
             error!(
-                bookmark_id = %id,
+                bookmark_id = %bookmark_id,
                 path = ?static_dir,
                 error = %err,
                 "Failed to remove static files for deleted bookmark"
             );
         }
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(true)
+}
+
+/// Queue a URL for ingestion and wake the ingestion daemon.
+pub(crate) async fn queue_bookmark(
+    app_context: &AppContext,
+    user_id: Uuid,
+    url: Url,
+    mut tags: Vec<String>,
+) -> Result<BookmarkTask> {
+    tags.retain(|t| !t.trim().is_empty());
+    let task = bookmark_task::create(&app_context.pool, user_id, url, tags).await?;
+    if let Err(error) = app_context.tx_new_task.send(()) {
+        error!(?error, "Failed to notify new task daemon");
+    }
+    info!(task_id = %task.task_id, url = %task.url, "Bookmark task created");
+    Ok(task)
+}
+
+#[debug_handler]
+async fn delete_bookmark(
+    claims: Claim,
+    Extension(app_context): Extension<AppContext>,
+    Path(id): Path<String>,
+) -> Result<StatusCode> {
+    if delete_with_files(&app_context, claims.user_id, &id).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(Error::NotFound)
+    }
 }
 
 #[debug_handler]
@@ -143,32 +173,14 @@ async fn new_bookmark(
     Extension(app_context): Extension<AppContext>,
     Json(input): Json<NewBookmark>,
 ) -> Result<(StatusCode, Json<BookmarkTask>)> {
-    info!(
-        user_id = %claims.user_id,
-        url = %input.url,
-        "Creating new bookmark"
-    );
-
-    // FIXME: move validation logic to a better place?
-    let mut tags = input.tags.clone().unwrap_or_default();
-    tags.retain(|t| !t.trim().is_empty());
-    debug!(tags = ?tags, "Filtered tags");
-
-    let response =
-        bookmark_task::create(&app_context.pool, claims.user_id, input.url.clone(), tags).await?;
-
-    if let Err(error) = app_context.tx_new_task.send(()) {
-        error!(?error, "Failed to notify new task daemon");
-    } else {
-        debug!("Successfully notified task daemon of new bookmark task");
-    }
-
-    info!(
-        task_id = %response.task_id,
-        url = %input.url,
-        "Bookmark task created"
-    );
-    Ok((StatusCode::CREATED, Json(response)))
+    let task = queue_bookmark(
+        &app_context,
+        claims.user_id,
+        input.url,
+        input.tags.unwrap_or_default(),
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(task)))
 }
 
 #[debug_handler]

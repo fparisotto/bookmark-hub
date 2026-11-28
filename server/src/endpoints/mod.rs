@@ -14,7 +14,7 @@ use crate::error::{Error, Result};
 use crate::{db, AppContext, Config};
 
 mod auth;
-mod bookmark;
+pub(crate) mod bookmark;
 mod bookmark_task;
 mod rag;
 mod search;
@@ -65,15 +65,16 @@ where
             .await
             .map_err(|_| Error::InvalidToken)?;
 
-        let hmac_key = app_context.config.hmac_key.expose_secret();
-        let decoder =
-            DecodingKey::from_secret(hmac_key.as_bytes()).map_err(|_| Error::InvalidToken)?;
-
-        let token_data = decode::<Claim>(bearer.token(), &decoder, &Validation::default())
-            .map_err(|_| Error::InvalidToken)?;
-
-        Ok(token_data.claims)
+        decode_token(&app_context.config, bearer.token())
     }
+}
+
+pub(crate) fn decode_token(config: &Config, token: &str) -> Result<Claim> {
+    let hmac_key = config.hmac_key.expose_secret();
+    let decoder = DecodingKey::from_secret(hmac_key.as_bytes()).map_err(|_| Error::InvalidToken)?;
+    decode::<Claim>(token, &decoder, &Validation::default())
+        .map(|token_data| token_data.claims)
+        .map_err(|_| Error::InvalidToken)
 }
 
 fn encode_token(config: &Config, claims: &Claim) -> Result<String> {
