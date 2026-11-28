@@ -77,7 +77,6 @@ pub async fn claim_bookmarks_pending_text_ai(
         FROM bookmark
         WHERE text_ai_status = 'pending'
           AND text_ai_next_attempt_at <= $1
-          AND (summary_status = 'pending' OR tag_status = 'pending')
         ORDER BY text_ai_next_attempt_at ASC, created_at ASC
         FOR UPDATE SKIP LOCKED
         LIMIT $2;
@@ -93,14 +92,11 @@ pub async fn claim_bookmarks_pending_text_ai(
                 .map(Bookmark::from)
                 .map_err(Error::from)?;
             let attempts: i16 = row.try_get("text_ai_attempts").map_err(Error::from)?;
-            let summary_status: AiGenerationStatus =
-                row.try_get("summary_status").map_err(Error::from)?;
-            let tag_status: AiGenerationStatus = row.try_get("tag_status").map_err(Error::from)?;
             Ok(BookmarkGenerationCandidate {
-                bookmark,
                 attempts,
-                needs_summary: summary_status == AiGenerationStatus::Pending,
-                needs_tags: tag_status == AiGenerationStatus::Pending,
+                needs_summary: bookmark.summary.is_none(),
+                needs_tags: bookmark.tags.is_none(),
+                bookmark,
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -348,10 +344,8 @@ pub async fn complete_text_ai_outputs(
         .await?
         .execute(
             "UPDATE bookmark
-             SET summary = CASE WHEN summary_status = 'pending' THEN $1 ELSE summary END,
-                 tags = CASE WHEN tag_status = 'pending' THEN $2 ELSE tags END,
-                 summary_status = 'done',
-                 tag_status = 'done',
+             SET summary = COALESCE(summary, $1),
+                 tags = COALESCE(tags, $2),
                  text_ai_status = 'done',
                  text_ai_attempts = 0,
                  text_ai_next_attempt_at = now(),

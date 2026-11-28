@@ -41,7 +41,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;";
 
-const SCHEMAS: [(i32, &str); 9] = [
+const SCHEMAS: [(i32, &str); 10] = [
     (
         1,
         include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/schema/1_unified.sql")),
@@ -100,6 +100,13 @@ const SCHEMAS: [(i32, &str); 9] = [
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/schema/9_unified_ai_pipeline.sql"
+        )),
+    ),
+    (
+        10,
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/schema/10_single_text_ai_status.sql"
         )),
     ),
 ];
