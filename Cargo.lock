@@ -328,20 +328,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "axum-otel-metrics"
-version = "0.14.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d0d74d40b1ff9bd3e8f782aa6798d22ff6a7d1b53049e0e239f5332dab2dd83d"
-dependencies = [
- "axum",
- "http-body",
- "opentelemetry",
- "opentelemetry-semantic-conventions",
- "pin-project-lite",
- "tower",
-]
-
-[[package]]
 name = "base16ct"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3114,21 +3100,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
-name = "opentelemetry"
-version = "0.32.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0142c63252a9e054e68a4c61a5778f7b14f576274d593f8ce883d191a099682"
-dependencies = [
- "js-sys",
-]
-
-[[package]]
-name = "opentelemetry-semantic-conventions"
-version = "0.32.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c913ac17a6c451661ee255f4625d143e51647ae78ebd969b75e41c4442f4fe47"
-
-[[package]]
 name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4612,11 +4583,9 @@ dependencies = [
  "ammonia",
  "anyhow",
  "argon2",
- "async-trait",
  "axum",
  "axum-extra",
  "axum-macros",
- "axum-otel-metrics",
  "base64-url",
  "chrono",
  "clap",
@@ -4626,7 +4595,6 @@ dependencies = [
  "futures",
  "headless_chrome",
  "hex",
- "hmac",
  "jsonwebtoken",
  "lol_html",
  "murmur3",
@@ -4644,8 +4612,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "shared",
- "strum",
- "strum_macros",
  "testcontainers",
  "thiserror 2.0.21",
  "tokenizers",

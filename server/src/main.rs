@@ -7,7 +7,6 @@ use std::time::Duration;
 use anyhow::bail;
 use axum::http::{header, HeaderValue, Method};
 use axum::{Extension, Router};
-use axum_otel_metrics::HttpMetricsLayerBuilder;
 use clap::Parser;
 use server::db::PgPool;
 use server::llm::LlmClient;
@@ -199,14 +198,12 @@ async fn setup_app(
     let spa_dist = Path::new(env!("SPA_DIST"));
     let spa = ServeDir::new(spa_dist).fallback(ServeFile::new(spa_dist.join("index.html")));
 
-    let metrics = HttpMetricsLayerBuilder::new().build();
     let mut app = Router::new()
         .nest("/api/v1", endpoints::routers_v1())
         .merge(endpoints::health_check())
         .merge(endpoints::static_content(config))
         .merge(mcp::router(config.mcp_allowed_hosts.as_deref()))
         .fallback_service(spa)
-        .layer(metrics)
         .layer(Extension(app_state))
         .layer(TraceLayer::new_for_http());
 

@@ -7,11 +7,9 @@ edition.workspace = true
 ammonia = "4"
 anyhow = { workspace = true }
 argon2 = "0.6"
-async-trait = "0.1"
 axum = { version = "0.8" }
 axum-extra = { version = "0.12", features = ["typed-header"] }
 axum-macros = "0.5"
-axum-otel-metrics = "0.14"
 base64-url = { workspace = true }
 chrono = { workspace = true }
 clap = { version = "4.6", features = ["derive", "env"] }
@@ -21,7 +19,6 @@ flate2 = "1.1"
 futures = "0.3"
 headless_chrome = "1.0"
 hex = { workspace = true }
-hmac = "0.13"
 jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 lol_html = "3.0"
 murmur3 = "0.5"
@@ -44,8 +41,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 shared = { path = "../shared/" }
-strum = { workspace = true }
-strum_macros = { workspace = true }
 thiserror = { workspace = true }
 tokenizers = { version = "0.23", features = ["http"] }
 tokio = { version = "1", features = ["full"] }
