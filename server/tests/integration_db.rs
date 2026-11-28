@@ -257,7 +257,7 @@ async fn test_db_migration_4_backfills_existing_version_3_data() -> anyhow::Resu
         task_tags.into_iter().collect::<BTreeSet<_>>(),
         BTreeSet::from(["ops".to_string()])
     );
-    assert_eq!(schema_version, 10);
+    assert_eq!(schema_version, 11);
 
     Ok(())
 }
@@ -482,5 +482,25 @@ async fn test_db_migration_7_backfills_bookmark_identity() -> anyhow::Result<()>
     assert!(has_per_user_canonical_unique);
     assert!(!has_global_bookmark_id_unique);
 
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_db_migrations_run_one_time() -> anyhow::Result<()> {
+    let db = TestDatabase::new().await?;
+    let client = db.pool.get().await?;
+    let count_versions = || async {
+        client
+            .query_one("SELECT COUNT(*) FROM schema_version", &[])
+            .await
+            .map(|row| row.get::<_, i64>(0))
+    };
+    let applied = count_versions().await?;
+
+    db::run_migrations(&db.pool)
+        .await
+        .context("A second run must find every migration applied")?;
+
+    assert_eq!(count_versions().await?, applied);
     Ok(())
 }

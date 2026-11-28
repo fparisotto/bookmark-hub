@@ -29,3 +29,5 @@ CREATE TABLE chat_message (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (session_id, seq)
 );
+
+INSERT INTO schema_version (version) VALUES (11);
