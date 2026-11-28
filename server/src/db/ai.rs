@@ -348,8 +348,8 @@ pub async fn complete_text_ai_outputs(
         .await?
         .execute(
             "UPDATE bookmark
-             SET summary = $1,
-                 tags = $2,
+             SET summary = CASE WHEN summary_status = 'pending' THEN $1 ELSE summary END,
+                 tags = CASE WHEN tag_status = 'pending' THEN $2 ELSE tags END,
                  summary_status = 'done',
                  tag_status = 'done',
                  text_ai_status = 'done',
