@@ -77,6 +77,9 @@
         serverPackage = craneLib.buildPackage (nativeArgs // {
           inherit cargoArtifacts;
           SPA_DIST = spaPackage;
+          # The tests of the web tools build an HTTP client, and the client
+          # needs root certificates. The build sandbox has none.
+          SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
         });
 
         cliPackage = craneLib.buildPackage (nativeArgs // {

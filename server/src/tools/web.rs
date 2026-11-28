@@ -27,7 +27,9 @@ pub const WEB_FETCH_DESCRIPTION: &str = "Read a public web page as Markdown. Ret
     `max_chars` characters from `offset`; `next_offset` is set while more text is left.";
 
 pub struct WebTools {
-    http: reqwest::Client,
+    /// Present when a web tool is enabled. A server without web tools then
+    /// needs no TLS root certificates for them.
+    http: Option<reqwest::Client>,
     searxng_url: Option<Url>,
     crawl4ai_url: Option<Url>,
     crawl4ai_api_token: Option<SecretString>,
@@ -64,10 +66,15 @@ impl WebTools {
         crawl4ai_url: Option<Url>,
         crawl4ai_api_token: Option<SecretString>,
     ) -> anyhow::Result<Self> {
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .build()
-            .context("failed to build the HTTP client of the web tools")?;
+        let http = if searxng_url.is_some() || crawl4ai_url.is_some() {
+            let client = reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                .build()
+                .context("failed to build the HTTP client of the web tools")?;
+            Some(client)
+        } else {
+            None
+        };
         Ok(Self {
             http,
             searxng_url,
@@ -82,6 +89,10 @@ impl WebTools {
             config.crawl4ai_url.clone(),
             config.crawl4ai_api_token.clone(),
         )
+    }
+
+    fn client(&self) -> Result<&reqwest::Client, ToolError> {
+        self.http.as_ref().ok_or_else(not_enabled)
     }
 
     pub fn search_enabled(&self) -> bool {
@@ -108,7 +119,7 @@ impl WebTools {
         )
         .context("the SearXNG URL is not valid")?;
         let response = self
-            .http
+            .client()?
             .get(url)
             .timeout(SEARCH_TIMEOUT)
             .send()
@@ -144,7 +155,7 @@ impl WebTools {
         }
 
         let mut request = self
-            .http
+            .client()?
             .post(endpoint(base, "md"))
             .json(&json!({ "url": url.as_str() }))
             .timeout(FETCH_TIMEOUT);
