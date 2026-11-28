@@ -80,6 +80,12 @@ pub async fn create(
     url: Url,
     tags: Vec<String>,
 ) -> Result<BookmarkTask> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(Error::unprocessable_entity([(
+            "url",
+            "url must use http or https",
+        )]));
+    }
     const SQL: &str = r#"INSERT INTO "bookmark_task" (user_id, url, status, tags)
     VALUES ($1, $2, $3, $4) RETURNING "bookmark_task".*;"#;
     let client = pool.get().await?;
