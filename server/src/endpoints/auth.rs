@@ -85,35 +85,14 @@ async fn get_user_profile(
         username = %claims.sub,
         "Getting user profile"
     );
-    match user::get_by_id(&app_context.pool, &claims.user_id).await {
-        Ok(Some(user)) => {
-            info!(
-                user_id = %claims.user_id,
-                "User profile retrieved successfully"
-            );
-            Ok(Json(UserProfile {
-                user_id: user.user_id,
-                username: user.username,
-                created_at: user.created_at,
-            }))
-        }
-        Ok(None) => {
-            error!(
-                user_id = %claims.user_id,
-                username = %claims.sub,
-                "User profile not found for valid JWT claim"
-            );
-            Err(Error::bad_request([("user", "user not found")]))
-        }
-        Err(error) => {
-            error!(
-                user_id = %claims.user_id,
-                error = %error,
-                "Database error fetching user profile"
-            );
-            Err(Error::bad_request([("user", "user not found")]))
-        }
-    }
+    let user = user::get_by_id(&app_context.pool, &claims.user_id)
+        .await?
+        .ok_or(Error::InvalidToken)?;
+    Ok(Json(UserProfile {
+        user_id: user.user_id,
+        username: user.username,
+        created_at: user.created_at,
+    }))
 }
 
 #[debug_handler]
