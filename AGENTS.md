@@ -42,4 +42,4 @@ Rust workspace (`server`, `cli`, `spa`, `shared`). Nix flake provides the toolch
 - Do not commit real API keys or DB credentials.
 
 ## Container
-- `just build-container` builds the Nix Docker image and tags it `bookmark-hub:latest`. `docker-compose.yml` runs Postgres + Browserless Chrome + the server on `:3000`; `docker-compose.host-ollama.yml` uses host networking and `pgvector/pgvector:pg17` for embeddings.
+- `just build-container` builds the Nix Docker image and tags it `bookmark-hub:latest`. `docker-compose.yml` runs Postgres + Browserless Chrome + the server on `:3000`; `docker-compose.host-ollama.yml` uses host networking and `pgvector/pgvector:pg17` for embeddings. `docker-compose.openrouter.yml` uses OpenRouter models and needs `OPENROUTER_API_KEY`.

@@ -54,6 +54,17 @@ This configuration:
 - Uses `pgvector/pgvector:pg17` for vector embedding storage
 - Uses default Ollama models for AI features
 
+#### Cloud models through OpenRouter
+
+To run without a local model server, use the OpenRouter compose file. It needs an [OpenRouter](https://openrouter.ai/) API key:
+
+```bash
+$ just build-container
+$ OPENROUTER_API_KEY=your_key docker compose -f docker-compose.openrouter.yml up
+```
+
+This configuration uses `deepseek/deepseek-v4.1-flash` for tagging, summaries and chat, and `google/gemini-embedding-001` for embeddings. It also starts SearXNG and Crawl4AI, so the chat has the `web_search` and `web_fetch` tools.
+
 ### Development Setup
 
 For local development with hot reloading:
@@ -165,7 +176,7 @@ export LLM_EMBEDDING_DIMENSION=1536
 ```bash
 export LLM_PROVIDER=openrouter
 export OPENROUTER_API_KEY=sk-or-...
-export LLM_TEXT_MODEL=google/gemini-3.1-flash-lite
+export LLM_TEXT_MODEL=deepseek/deepseek-v4.1-flash
 export LLM_EMBEDDING_MODEL=google/gemini-embedding-001
 export LLM_EMBEDDING_DIMENSION=1536
 ```
